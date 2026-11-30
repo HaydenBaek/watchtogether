@@ -5,8 +5,8 @@ import { messages } from '../messages.js';
 import { GenreClassifier } from '../services/aiModel.js';
 
 export class RecommendationRoutes {
-  constructor(db, auth, classifier, tmdb) {
-    this.db = db;
+  constructor(usage, auth, classifier, tmdb) {
+    this.usage = usage;
     this.classifier = classifier;
     this.tmdb = tmdb;
 
@@ -29,8 +29,8 @@ export class RecommendationRoutes {
       return res.status(400).json({ error: messages.textTooLong });
     }
 
-    // Log this call for the API usage stats (only valid requests are counted).
-    await this.db.logApiCall(req.user.id, 'POST', '/recommendations');
+    // Count this call (only valid requests are counted) and set the free-call headers.
+    await this.usage.track(req, res);
 
     // Step 1: the AI model finds the genres.
     let likedGenres;

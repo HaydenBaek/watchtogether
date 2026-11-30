@@ -34,11 +34,11 @@ class FakeDatabase {
     return this.users.find((user) => user.email === email);
   }
 
-  async getProfile(userId) {
+  async getAccount(userId) {
     this.#check();
     const user = this.users.find((u) => u.id === userId);
     if (!user) return undefined;
-    return { email: user.email, role: user.role, apiCalls: this.#countCalls(userId) };
+    return { email: user.email, role: user.role };
   }
 
   async listUsersWithUsage() {
@@ -51,6 +51,11 @@ class FakeDatabase {
   async logApiCall(userId, method, endpoint) {
     this.#check();
     this.calls.push({ userId, method, endpoint });
+  }
+
+  async countApiCalls(userId) {
+    this.#check();
+    return this.#countCalls(userId);
   }
 
   async close() {}
@@ -118,6 +123,7 @@ async function request(method, path, { body, cookie, rawBody } = {}) {
     status: response.status,
     data: await response.json(),
     cookie: response.headers.get('set-cookie'),
+    headers: response.headers,
   };
 }
 
@@ -187,6 +193,37 @@ test('/users/me needs a valid login and counts API calls', async () => {
   assert.equal(second.data.apiCalls, first.data.apiCalls + 1);
 });
 
+test('the 20 free calls: counted by the server, flagged at 20, and the service keeps working', async () => {
+  await request('POST', '/auth/register', { body: { email: 'counter@test.com', password: 'counterpass' } });
+  const cookie = await logIn('counter@test.com', 'counterpass');
+
+  // Register and login are not counted, so the first counted call is number 1.
+  let result = await request('GET', '/users/me', { cookie });
+  assert.equal(result.data.apiCalls, 1);
+  assert.equal(result.headers.get('x-api-calls-used'), '1');
+  assert.equal(result.headers.get('x-free-calls-limit'), '20');
+  assert.equal(result.headers.get('x-free-calls-exhausted'), 'false');
+  assert.equal(result.data.freeCallsExhausted, false);
+
+  for (let call = 2; call <= 19; call += 1) {
+    result = await request('GET', '/users/me', { cookie });
+  }
+  assert.equal(result.headers.get('x-free-calls-exhausted'), 'false');
+
+  // Call 20 uses up the allowance...
+  result = await request('GET', '/users/me', { cookie });
+  assert.deepEqual([result.status, result.data.apiCalls, result.data.freeCallsExhausted], [200, 20, true]);
+  assert.equal(result.headers.get('x-free-calls-exhausted'), 'true');
+
+  // ...and call 21 still works: the service continues, it is only flagged.
+  result = await request('GET', '/users/me', { cookie });
+  assert.deepEqual([result.status, result.data.apiCalls, result.data.freeCallsExhausted], [200, 21, true]);
+
+  // The route pattern is what gets stored, with the API version in front.
+  assert.equal(db.calls.at(-1).endpoint, '/api/v1/users/me');
+  assert.equal(db.calls.at(-1).method, 'GET');
+});
+
 test('only admins can list users, and password hashes are never sent', async () => {
   const userCookie = await logIn('user@test.com', 'userpass');
   let result = await request('GET', '/admin/users', { cookie: userCookie });
@@ -195,7 +232,7 @@ test('only admins can list users, and password hashes are never sent', async () 
   const adminCookie = await logIn('admin@test.com', 'adminpass');
   result = await request('GET', '/admin/users', { cookie: adminCookie });
   assert.equal(result.status, 200);
-  assert.deepEqual(result.data.map((u) => u.email).sort(), ['admin@test.com', 'user@test.com']);
+  assert.deepEqual(result.data.map((u) => u.email).sort(), ['admin@test.com', 'counter@test.com', 'user@test.com']);
   for (const user of result.data) {
     assert.equal(user.password_hash, undefined);
   }

@@ -6,6 +6,7 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import { config } from './config.js';
 import { messages } from './messages.js';
+import { UsageTracker } from './middleware/usage.js';
 import { MODEL_FILE } from './services/aiModel.js';
 import { AuthRoutes } from './routes/auth.js';
 import { UserRoutes } from './routes/users.js';
@@ -21,7 +22,12 @@ export class App {
     this.app = express();
 
     // Only our frontend may call this API, and it may send cookies.
-    this.app.use(cors({ origin: config.clientOrigin, credentials: true }));
+    // exposedHeaders lets the browser read the free-call counters from the response.
+    this.app.use(cors({
+      origin: config.clientOrigin,
+      credentials: true,
+      exposedHeaders: ['X-Api-Calls-Used', 'X-Free-Calls-Limit', 'X-Free-Calls-Exhausted'],
+    }));
     // Bodies bigger than the limit are rejected before they are read into memory.
     this.app.use(express.json({ limit: config.maxBodySize }));
     this.app.use(cookieParser());
@@ -32,10 +38,11 @@ export class App {
     });
 
     // Each route group gets only the objects it needs.
+    const usage = new UsageTracker(db, config.freeCallLimit);
     this.app.use('/api/v1/auth', new AuthRoutes(db, auth).router);
-    this.app.use('/api/v1/users', new UserRoutes(db, auth).router);
+    this.app.use('/api/v1/users', new UserRoutes(db, auth, usage).router);
     this.app.use('/api/v1/admin', new AdminRoutes(db, auth).router);
-    this.app.use('/api/v1/recommendations', new RecommendationRoutes(db, auth, classifier, tmdb).router);
+    this.app.use('/api/v1/recommendations', new RecommendationRoutes(usage, auth, classifier, tmdb).router);
 
     // Unknown routes.
     this.app.use((req, res) => {

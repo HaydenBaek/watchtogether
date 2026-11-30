@@ -16,6 +16,7 @@ export const config = {
   bcryptRounds: 10,
   maxBodySize: '10kb', // inputs are at most 300 characters, so 10 KB is plenty
   maxTextLength: 300,
+  freeCallLimit: 20, // free API calls per account (the server keeps counting after this, it just flags it)
   genreThreshold: 0.7, // labels scoring above this are kept
   movieCount: 5,
   tmdbTimeoutMs: 5000,

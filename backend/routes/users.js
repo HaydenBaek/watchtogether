@@ -1,10 +1,11 @@
-// Info about the logged-in user.
+// Info about the logged-in account, including its API consumption.
 import express from 'express';
 import { messages } from '../messages.js';
 
 export class UserRoutes {
-  constructor(db, auth) {
+  constructor(db, auth, usage) {
     this.db = db;
+    this.usage = usage;
 
     // Unexpected errors are passed to next(), and the error handler in app.js answers with a 500.
     this.router = express.Router();
@@ -12,14 +13,18 @@ export class UserRoutes {
   }
 
   async getMe(req, res) {
-    // Log this call for the API usage stats.
-    await this.db.logApiCall(req.user.id, 'GET', '/users/me');
+    // Counts this call and sets the free-call headers.
+    const usage = await this.usage.track(req, res);
 
-    // Also counts how many API calls this user has made (shown on the user page).
-    const profile = await this.db.getProfile(req.user.id);
-    if (!profile) {
+    const account = await this.db.getAccount(req.user.id);
+    if (!account) {
       return res.status(404).json({ error: messages.userNotFound });
     }
-    res.status(200).json(profile);
+    res.status(200).json({
+      ...account,
+      apiCalls: usage.used,
+      freeCallLimit: usage.limit,
+      freeCallsExhausted: usage.exhausted,
+    });
   }
 }

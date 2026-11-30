@@ -30,13 +30,11 @@ export class Database {
     return result.rows[0];
   }
 
-  // Returns { email, role, apiCalls } for one user, or undefined if the user is gone.
-  async getProfile(userId) {
+  // Returns { email, role } for one account, or undefined if the account is gone.
+  // (Not called "profile": that word is used for the viewers inside an account.)
+  async getAccount(userId) {
     const result = await this.pool.query(
-      `SELECT u.email, u.role, COUNT(a.id)::int AS "apiCalls"
-       FROM users u LEFT JOIN api_usage a ON a.user_id = u.id
-       WHERE u.id = $1
-       GROUP BY u.id`,
+      'SELECT email, role FROM users WHERE id = $1',
       [userId]
     );
     return result.rows[0];
@@ -54,12 +52,21 @@ export class Database {
     return result.rows;
   }
 
-  // Saves one row per API call (shown as "API calls" on the user and admin pages).
+  // Saves one row per counted API call (shown as "API calls" on the pages and in the admin tables).
   async logApiCall(userId, method, endpoint) {
     await this.pool.query(
       'INSERT INTO api_usage (user_id, method, endpoint) VALUES ($1, $2, $3)',
       [userId, method, endpoint]
     );
+  }
+
+  // How many counted API calls this account has made so far.
+  async countApiCalls(userId) {
+    const result = await this.pool.query(
+      'SELECT COUNT(*)::int AS total FROM api_usage WHERE user_id = $1',
+      [userId]
+    );
+    return result.rows[0].total;
   }
 
   // Runs the contents of sql/schema.sql.
