@@ -4,6 +4,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { App } from '../app.js';
+import jwt from 'jsonwebtoken';
 import { Auth } from '../middleware/auth.js';
 import { messages } from '../messages.js';
 
@@ -36,6 +37,12 @@ class FakeDatabase {
   async findUserByEmail(email) {
     this.#check();
     return this.users.find((user) => user.email === email);
+  }
+
+  async findUserById(userId) {
+    this.#check();
+    const user = this.users.find((u) => u.id === userId);
+    return user && { id: user.id, role: user.role };
   }
 
   async getAccount(userId) {
@@ -181,7 +188,8 @@ class FakeTmdb {
 
 const db = new FakeDatabase();
 const tmdb = new FakeTmdb();
-const auth = new Auth({ jwtSecret: 'test-secret', sessionSeconds: 3600, bcryptRounds: 4, isProduction: false });
+const authConfig = { jwtSecret: 'test-secret', sessionSeconds: 3600, bcryptRounds: 4, isProduction: false };
+const auth = new Auth(authConfig, db);
 let server;
 let baseUrl;
 
@@ -538,6 +546,44 @@ test('bad requests and unexpected errors go through the error handler', async (t
   db.failNextQuery = true;
   result = await request('POST', '/auth/login', { body: { email: 'user@test.com', password: 'userpass' } });
   assert.deepEqual([result.status, result.data.error], [500, messages.serverError]);
+});
+
+test('login returns the role, so the client needs no extra call to pick a page', async () => {
+  let result = await request('POST', '/auth/login', { body: { email: 'user@test.com', password: 'userpass' } });
+  assert.equal(result.data.role, 'user');
+  result = await request('POST', '/auth/login', { body: { email: 'admin@test.com', password: 'adminpass' } });
+  assert.equal(result.data.role, 'admin');
+});
+
+test('tokens: expired, forged and orphaned tokens are rejected, and role changes apply at once', async () => {
+  const user = db.users.find((u) => u.email === 'user@test.com');
+
+  const expired = jwt.sign({ id: user.id }, authConfig.jwtSecret, { algorithm: 'HS256', expiresIn: -10 });
+  let result = await request('GET', '/users/me', { cookie: `token=${expired}` });
+  assert.deepEqual([result.status, result.data.error], [401, messages.sessionExpired]);
+
+  const wrongKey = jwt.sign({ id: user.id }, 'some-other-secret', { algorithm: 'HS256' });
+  result = await request('GET', '/users/me', { cookie: `token=${wrongKey}` });
+  assert.equal(result.status, 401);
+
+  // A token signed with "none" (no signature at all) must not be accepted.
+  const unsigned = jwt.sign({ id: user.id }, '', { algorithm: 'none' });
+  result = await request('GET', '/users/me', { cookie: `token=${unsigned}` });
+  assert.equal(result.status, 401);
+
+  // A valid token for an account that no longer exists.
+  const orphan = jwt.sign({ id: 9999 }, authConfig.jwtSecret, { algorithm: 'HS256', expiresIn: 60 });
+  result = await request('GET', '/users/me', { cookie: `token=${orphan}` });
+  assert.deepEqual([result.status, result.data.error], [401, messages.sessionExpired]);
+
+  // The role in the database decides, not anything inside the token.
+  const cookie = await logIn('user@test.com', 'userpass');
+  user.role = 'admin';
+  result = await request('GET', '/admin/stats', { cookie });
+  user.role = 'user';
+  assert.equal(result.status, 200);
+  result = await request('GET', '/admin/stats', { cookie });
+  assert.equal(result.status, 403);
 });
 
 test('logout clears the cookie', async () => {

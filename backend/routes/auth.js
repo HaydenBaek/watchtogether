@@ -49,7 +49,8 @@ export class AuthRoutes {
     }
 
     this.auth.logIn(res, user);
-    res.status(200).json({ message: messages.loggedIn });
+    // The role is returned so the client can open the right page without an extra API call.
+    res.status(200).json({ message: messages.loggedIn, role: user.role });
   }
 
   logout(res) {

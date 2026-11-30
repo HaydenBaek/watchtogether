@@ -9,9 +9,10 @@ import { TmdbClient } from './services/tmdb.js';
 
 checkRequiredConfig();
 
+const db = new Database(config.databaseUrl);
 const app = new App(
-  new Database(config.databaseUrl),
-  new Auth(config),
+  db,
+  new Auth(config, db),
   new GenreClassifier(config.genreThreshold, config.allowModelDownload),
   new TmdbClient(config.tmdbToken, config.tmdbTimeoutMs, config.movieCount, config.tmdbCacheMs, config.tmdbCacheSize)
 );

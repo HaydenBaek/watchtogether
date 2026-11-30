@@ -36,6 +36,12 @@ export class Database {
     return result.rows[0];
   }
 
+  // Returns { id, role } for a logged-in account, or undefined if it no longer exists.
+  async findUserById(userId) {
+    const result = await this.pool.query('SELECT id, role FROM users WHERE id = $1', [userId]);
+    return result.rows[0];
+  }
+
   // Returns { email, role } for one account, or undefined if the account is gone.
   // (Not called "profile": that word is used for the viewers inside an account.)
   async getAccount(userId) {
