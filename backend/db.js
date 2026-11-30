@@ -142,6 +142,16 @@ export class Database {
     return result.rows[0];
   }
 
+  // The profiles with these ids that belong to this account (others are simply left out).
+  // Used by movie night, which reads each viewer's likes and avoid text.
+  async findOwnedProfiles(profileIds, userId) {
+    const result = await this.pool.query(
+      `SELECT ${PROFILE_COLUMNS} FROM profiles WHERE id = ANY($1::int[]) AND user_id = $2 ORDER BY id`,
+      [profileIds, userId]
+    );
+    return result.rows;
+  }
+
   // changes can hold name, likes and avoid. Anything else is dropped here as a second line of
   // defence, so the column names put into the SQL never come from the client.
   // Returns the updated profile, or null if another profile in the account already has that name.

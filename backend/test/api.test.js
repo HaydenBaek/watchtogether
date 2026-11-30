@@ -93,6 +93,11 @@ class FakeDatabase {
     return { id, name, likes, avoid, createdAt };
   }
 
+  async findOwnedProfiles(profileIds, userId) {
+    this.#check();
+    return this.profiles.filter((p) => profileIds.includes(p.id) && p.user_id === userId).map((p) => this.#publicProfile(p));
+  }
+
   async countProfiles(userId) {
     this.#check();
     return this.profiles.filter((p) => p.user_id === userId).length;
@@ -176,6 +181,8 @@ class FakeClassifier {
     const genres = [];
     if (text.includes('funny')) genres.push('comedy');
     if (text.includes('scary')) genres.push('horror');
+    if (text.includes('cartoon')) genres.push('animation');
+    if (text.includes('action')) genres.push('action');
     if (genres.length === 0 && useTopFallback) genres.push('drama');
     return genres;
   }
@@ -186,9 +193,14 @@ class FakeTmdb {
   requests = [];
   fail = false;
 
+  perGenre = false; // when true, returns one movie per requested genre (id = TMDB genre id)
+
   async getMovies(likedIds, avoidIds) {
     this.requests.push({ likedIds, avoidIds });
     if (this.fail) throw new Error('TMDB is down');
+    if (this.perGenre) {
+      return likedIds.map((id) => ({ id, title: `Movie for genre ${id}`, year: '2020', overview: '', poster: null }));
+    }
     return [{ id: 1, title: 'Test Movie', year: '2020', overview: 'A movie.', poster: null }];
   }
 }
@@ -523,6 +535,79 @@ test("watchlist: another account cannot read or change a profile's list, and del
   assert.equal(db.items.filter((i) => i.profileId === profile.id).length, 0);
 });
 
+test('movie night: combines several profiles, anyone can veto a genre, and only your own profiles work', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  await request('POST', '/auth/register', { body: { email: 'group@test.com', password: 'grouppass1' } });
+  const cookie = await logIn('group@test.com', 'grouppass1');
+  const otherCookie = await logIn('user@test.com', 'userpass');
+  const makeProfile = async (name, likes, avoid = '') => {
+    const { data } = await request('POST', '/profiles', { body: { name }, cookie });
+    await request('PATCH', `/profiles/${data.id}`, { body: { likes, avoid }, cookie });
+    return data.id;
+  };
+  const sam = await makeProfile('Sam', 'funny cartoon');
+  const alex = await makeProfile('Alex', 'funny', 'scary');
+  const kim = await makeProfile('Kim', 'scary action');
+  const group = (body, who = cookie) => request('POST', '/recommendations/group', { body, cookie: who });
+
+  // Login and input checks.
+  assert.equal((await request('POST', '/recommendations/group', { body: { profileIds: [sam, alex] } })).status, 401);
+  for (const profileIds of [undefined, 'sam', [sam], [sam, sam], [sam, 'x'], [1, 2, 3, 4, 5, 6]]) {
+    const result = await group({ profileIds });
+    assert.deepEqual([result.status, result.data.error], [400, messages.groupProfilesInvalid], JSON.stringify(profileIds));
+  }
+
+  // Someone else's profiles (or missing ones) are a 404, and nothing is counted.
+  const callsBefore = db.calls.length;
+  let result = await group({ profileIds: [sam, alex] }, otherCookie);
+  assert.deepEqual([result.status, result.data.error], [404, messages.profileNotFound]);
+  result = await group({ profileIds: [sam, 99999] });
+  assert.equal(result.status, 404);
+  assert.equal(db.calls.length, callsBefore);
+
+  // Nobody has said what they like.
+  const blank1 = await makeProfile('Blank1', '');
+  const blank2 = await makeProfile('Blank2', '');
+  result = await group({ profileIds: [blank1, blank2] });
+  assert.deepEqual([result.status, result.data.error], [400, messages.groupNeedsLikes]);
+
+  // Happy path. Sam: comedy + animation. Alex: comedy, avoids horror. Kim: horror + action.
+  // Horror is vetoed by Alex; comedy has 2 votes (top); action and animation have 1 (fallback).
+  tmdb.perGenre = true;
+  const countBefore = db.calls.length;
+  result = await group({ profileIds: [sam, alex, kim] });
+  tmdb.perGenre = false;
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.data.genres, ['comedy', 'action', 'animation']);
+  assert.deepEqual(result.data.vetoed, ['horror']);
+  assert.deepEqual(result.data.members.find((m) => m.name === 'Kim').likedGenres, ['horror', 'action']);
+  assert.deepEqual(result.data.members.find((m) => m.name === 'Alex').avoidedGenres, ['horror']);
+  assert.deepEqual(result.data.movies.map((m) => m.id), [35, 28, 16]); // comedy first, then the fallback genres
+  assert.deepEqual(tmdb.requests.at(-2), { likedIds: [35], avoidIds: [27] });
+  assert.deepEqual(tmdb.requests.at(-1), { likedIds: [28, 16], avoidIds: [27] });
+  assert.equal(db.calls.length, countBefore + 1, 'one movie night search is one API call');
+  assert.equal(db.calls.at(-1).endpoint, '/api/v1/recommendations/group');
+  assert.equal(result.headers.get('x-free-calls-limit'), '20');
+
+  // Everything anyone likes is vetoed: a normal empty answer, not an error.
+  // (An account holds at most 5 profiles, so the two blank profiles are reused.)
+  const retaste = (id, likes, avoid = '') => request('PATCH', `/profiles/${id}`, { body: { likes, avoid }, cookie });
+  await retaste(blank1, 'scary', 'funny');
+  const veto = blank1;
+  result = await group({ profileIds: [alex, veto] });
+  assert.deepEqual([result.status, result.data.movies], [200, []]);
+
+  // Model and TMDB failures get their own messages.
+  await retaste(blank2, 'break-model');
+  const broken = blank2;
+  result = await group({ profileIds: [sam, broken] });
+  assert.deepEqual([result.status, result.data.error], [500, messages.modelFailed]);
+  tmdb.fail = true;
+  result = await group({ profileIds: [sam, alex] });
+  tmdb.fail = false;
+  assert.deepEqual([result.status, result.data.error], [500, messages.tmdbFailed]);
+});
+
 test('only admins can list users, and password hashes are never sent', async () => {
   const userCookie = await logIn('user@test.com', 'userpass');
   let result = await request('GET', '/admin/users', { cookie: userCookie });
@@ -531,7 +616,8 @@ test('only admins can list users, and password hashes are never sent', async () 
   const adminCookie = await logIn('admin@test.com', 'adminpass');
   result = await request('GET', '/admin/users', { cookie: adminCookie });
   assert.equal(result.status, 200);
-  assert.deepEqual(result.data.map((u) => u.email).sort(), ['admin@test.com', 'counter@test.com', 'sneaky@test.com', 'user@test.com', 'viewer@test.com']);
+  // Every account the tests created is listed.
+  assert.deepEqual(result.data.map((u) => u.email).sort(), db.users.map((u) => u.email).sort());
   for (const user of result.data) {
     assert.equal(user.password_hash, undefined);
   }

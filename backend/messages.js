@@ -22,6 +22,8 @@ export const messages = {
   profileNameInvalid: 'Profile name must be 1 to 30 characters.',
   profileNameTaken: 'You already have a profile with that name.',
   tasteInvalid: 'Likes and avoid must be text of 300 characters or less.',
+  groupProfilesInvalid: 'Pick 2 to 5 of your profiles for movie night.',
+  groupNeedsLikes: 'Add what at least one of these profiles likes first.',
   profileLimitReached: 'You can have at most 5 profiles.',
   itemNotFound: 'Watchlist item not found.',
   itemExists: "That movie is already on this profile's watchlist.",

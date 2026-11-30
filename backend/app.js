@@ -75,7 +75,7 @@ export class App {
     // Both share /profiles so the stored endpoint patterns keep their :profileId.
     this.app.use('/api/v1/profiles', new WatchlistRoutes(db, auth, usage, profileGuard).router);
     this.app.use('/api/v1/admin', new AdminRoutes(db, auth, usage).router);
-    this.app.use('/api/v1/recommendations', new RecommendationRoutes(usage, auth, classifier, tmdb).router);
+    this.app.use('/api/v1/recommendations', new RecommendationRoutes(db, usage, auth, classifier, tmdb).router);
 
     // Unknown routes.
     this.app.use((req, res) => {
