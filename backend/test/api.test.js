@@ -267,7 +267,7 @@ test('the API documentation is served at /doc/ and describes every endpoint', as
     'GET /profiles', 'POST /profiles', 'PATCH /profiles/{profileId}', 'DELETE /profiles/{profileId}',
     'GET /profiles/{profileId}/watchlist', 'POST /profiles/{profileId}/watchlist',
     'PATCH /profiles/{profileId}/watchlist/{itemId}', 'DELETE /profiles/{profileId}/watchlist/{itemId}',
-    'POST /recommendations', 'GET /admin/users', 'GET /admin/stats', 'GET /health',
+    'POST /recommendations', 'POST /recommendations/group', 'GET /admin/users', 'GET /admin/stats', 'GET /health',
   ]) {
     assert.ok(documented.includes(endpoint), `${endpoint} is missing from docs/openapi.yaml`);
   }

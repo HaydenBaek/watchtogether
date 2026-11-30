@@ -4,7 +4,8 @@ info:
   version: 1.0.0
   description: |
     REST API for WatchTogether. One **account** can have several **profiles** (like Netflix), and each
-    profile has its own **watchlist**. A self-hosted Hugging Face model reads what a user feels like
+    profile has its own **watchlist** and can save what that viewer likes and wants to avoid, which
+    powers **movie night** (one search for a whole group). A self-hosted Hugging Face model reads what a user feels like
     watching and picks genres, and TMDB supplies matching movies.
 
     **API version:** `v1` (every path below starts with `/api/v1`).
@@ -167,8 +168,8 @@ paths:
                 type: array
                 items: { $ref: '#/components/schemas/Profile' }
               example:
-                - { id: 1, name: Sam, createdAt: '2026-11-30T02:13:32.461Z' }
-                - { id: 3, name: Kids, createdAt: '2026-11-30T02:14:10.000Z' }
+                - { id: 1, name: Sam, likes: funny animated adventures, avoid: gory horror, createdAt: '2026-11-30T02:13:32.461Z' }
+                - { id: 3, name: Kids, likes: '', avoid: '', createdAt: '2026-11-30T02:14:10.000Z' }
         '401':
           $ref: '#/components/responses/Unauthorized'
     post:
@@ -189,7 +190,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Profile' }
-              example: { id: 3, name: Kids, createdAt: '2026-11-30T02:14:10.000Z' }
+              example: { id: 3, name: Kids, likes: '', avoid: '', createdAt: '2026-11-30T02:14:10.000Z' }
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -205,17 +206,21 @@ paths:
       - $ref: '#/components/parameters/ProfileId'
     patch:
       tags: [Profiles]
-      summary: Rename a profile
-      description: Only `name` can be changed. Any other field in the body is ignored.
+      summary: Rename a profile or save what the viewer likes and avoids
+      description: >
+        Only `name`, `likes` and `avoid` can be changed; any other field in the body is ignored.
+        Send at least one. `likes` and `avoid` are free text (up to 300 characters, empty clears it)
+        that movie night reads with the AI model.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [name]
               properties:
                 name: { type: string, minLength: 1, maxLength: 30, example: Sam (work) }
+                likes: { type: string, maxLength: 300, example: funny animated adventures }
+                avoid: { type: string, maxLength: 300, example: gory horror }
       responses:
         '200':
           description: The updated profile.
@@ -407,6 +412,66 @@ paths:
             application/json:
               example: { error: Could not get movies right now. Please try again. }
 
+  /recommendations/group:
+    post:
+      tags: [AI]
+      summary: Movie night - movies for several profiles at once (AI)
+      description: >
+        Pick 2 to 5 of your own profiles. The AI model reads each profile's saved `likes` and `avoid`
+        text (set with PATCH /profiles/{profileId}) and the server combines them:
+        **any person's avoid vetoes that genre for everyone**, and genres liked by the **most people**
+        are searched first (genres fewer people like only fill gaps when there are too few movies).
+        As with the single search, the model can only pick genres from a fixed list and has no way to
+        change data. Every profile must belong to the logged-in account. Counts as one API call.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [profileIds]
+              properties:
+                profileIds:
+                  type: array
+                  minItems: 2
+                  maxItems: 5
+                  uniqueItems: true
+                  items: { type: integer, minimum: 1 }
+                  example: [1, 3, 4]
+      responses:
+        '200':
+          description: >
+            How the group was combined and up to 5 movies. `genres` lists the most-liked genres first;
+            `vetoed` are the genres someone wants to avoid. The movie list can be empty.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GroupRecommendations' }
+              example:
+                genres: [comedy, action, animation]
+                vetoed: [horror]
+                members:
+                  - { id: 1, name: Sam, likedGenres: [comedy, animation], avoidedGenres: [] }
+                  - { id: 3, name: Alex, likedGenres: [comedy], avoidedGenres: [horror] }
+                movies:
+                  - { id: 1, title: Example Movie, year: '2020', overview: A short description., poster: null }
+        '400':
+          description: Not 2 to 5 distinct profile ids, or none of the profiles has any likes saved.
+          content:
+            application/json:
+              example: { error: Pick 2 to 5 of your profiles for movie night. }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: One of the profiles does not exist or belongs to another account.
+          content:
+            application/json:
+              example: { error: Profile not found. }
+        '500':
+          description: The model or TMDB failed.
+          content:
+            application/json:
+              example: { error: Could not get movies right now. Please try again. }
+
   /admin/users:
     get:
       tags: [Admin]
@@ -515,6 +580,8 @@ components:
       properties:
         id: { type: integer }
         name: { type: string }
+        likes: { type: string, description: What this viewer likes (used for movie night). }
+        avoid: { type: string, description: What this viewer wants to avoid. }
         createdAt: { type: string, format: date-time }
     WatchlistItem:
       type: object
@@ -534,6 +601,34 @@ components:
         genres:
           type: array
           items: { type: string }
+        movies:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              title: { type: string }
+              year: { type: string }
+              overview: { type: string }
+              poster: { type: string, nullable: true }
+    GroupRecommendations:
+      type: object
+      properties:
+        genres:
+          type: array
+          items: { type: string }
+        vetoed:
+          type: array
+          items: { type: string }
+        members:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              name: { type: string }
+              likedGenres: { type: array, items: { type: string } }
+              avoidedGenres: { type: array, items: { type: string } }
         movies:
           type: array
           items:
