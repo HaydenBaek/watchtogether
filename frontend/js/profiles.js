@@ -4,6 +4,8 @@ import { messages } from './messages.js';
 import { ProfileSession } from './session.js';
 
 const MAX_NAME_LENGTH = 30;
+const MAX_TASTE_LENGTH = 300;
+const MAX_GROUP_SIZE = 5;
 
 class ProfilesPage extends Page {
   constructor() {
@@ -14,10 +16,16 @@ class ProfilesPage extends Page {
     this.addForm = document.getElementById('add-form');
     this.newNameInput = document.getElementById('new-name');
     this.pendingRemoveId = null; // the profile whose Remove button was clicked once
+    this.selectedIds = new Set(); // profiles ticked for movie night
+    this.movieNightButton = document.getElementById('movie-night-button');
+    this.movieNightStatus = document.getElementById('movie-night-status');
+    this.movieNightSummary = document.getElementById('movie-night-summary');
+    this.movieNightMovies = document.getElementById('movie-night-movies');
   }
 
   init() {
     this.addForm.addEventListener('submit', (event) => this.addProfile(event));
+    this.movieNightButton.addEventListener('click', () => this.findMovieNight());
     this.setUpLogoutButton();
     this.start();
   }
@@ -65,6 +73,10 @@ class ProfilesPage extends Page {
         return;
       }
 
+      // Forget ticks for profiles that no longer exist.
+      const existingIds = new Set(result.data.map((profile) => profile.id));
+      this.selectedIds = new Set([...this.selectedIds].filter((id) => existingIds.has(id)));
+
       this.profilesDiv.textContent = '';
       for (const profile of result.data) {
         this.profilesDiv.appendChild(this.makeProfileTile(profile));
@@ -100,8 +112,119 @@ class ProfilesPage extends Page {
     const renameButton = this.makeButton(messages.renameButton, () => this.startRename(tile, profile));
     const removeButton = this.makeButton(messages.removeButton, () => this.confirmRemove(removeButton, profile));
 
-    tile.append(pickButton, renameButton, removeButton);
+    const tastesButton = this.makeButton(messages.tastesButton, () => this.startTastes(tile, profile));
+
+    // What this viewer likes and avoids (shown only if saved). textContent, never innerHTML.
+    const tastes = document.createElement('small');
+    tastes.textContent = [
+      profile.likes && messages.likesLabel + profile.likes,
+      profile.avoid && messages.avoidLabel + profile.avoid,
+    ].filter(Boolean).join(' | ');
+
+    tile.append(pickButton, tastes, this.makeMovieNightCheckbox(profile), tastesButton, renameButton, removeButton);
     return tile;
+  }
+
+  // A tick box that puts the profile in (or out of) the movie night group.
+  makeMovieNightCheckbox(profile) {
+    const label = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = this.selectedIds.has(profile.id);
+    box.addEventListener('change', () => {
+      if (box.checked) {
+        this.selectedIds.add(profile.id);
+      } else {
+        this.selectedIds.delete(profile.id);
+      }
+    });
+    label.append(box, ` ${messages.movieNightPick}`);
+    return label;
+  }
+
+  // Replaces the tile contents with a small form for what the viewer likes and avoids.
+  startTastes(tile, profile) {
+    tile.textContent = '';
+    const likesInput = document.createElement('input');
+    likesInput.type = 'text';
+    likesInput.maxLength = MAX_TASTE_LENGTH;
+    likesInput.placeholder = messages.likesPlaceholder;
+    likesInput.value = profile.likes;
+
+    const avoidInput = document.createElement('input');
+    avoidInput.type = 'text';
+    avoidInput.maxLength = MAX_TASTE_LENGTH;
+    avoidInput.placeholder = messages.avoidPlaceholder;
+    avoidInput.value = profile.avoid;
+
+    const saveButton = this.makeButton(messages.saveNameButton, async () => {
+      const changes = { likes: likesInput.value.trim(), avoid: avoidInput.value.trim() };
+      if (changes.likes.length > MAX_TASTE_LENGTH || changes.avoid.length > MAX_TASTE_LENGTH) {
+        this.showStatus(messages.tastesTooLong, 'error');
+        return;
+      }
+      await this.runAction(() => this.api.updateProfile(profile.id, changes), messages.tastesSaved);
+    });
+    const cancelButton = this.makeButton(messages.cancelButton, () => this.loadProfiles());
+
+    tile.append(likesInput, avoidInput, saveButton, cancelButton);
+    likesInput.focus();
+  }
+
+  // ----- Movie night -----
+
+  async findMovieNight() {
+    const profileIds = [...this.selectedIds];
+    if (profileIds.length < 2 || profileIds.length > MAX_GROUP_SIZE) {
+      this.showMessage(this.movieNightStatus, messages.pickProfiles, 'error');
+      return;
+    }
+
+    this.movieNightButton.disabled = true;
+    this.showMessage(this.movieNightStatus, messages.movieNightLoading, 'loading');
+    try {
+      const result = await this.api.getGroupRecommendations(profileIds);
+      if (this.leaveIfLoggedOut(result)) {
+        return;
+      }
+      this.renderUsage(result.usage);
+      if (result.status === 200) {
+        this.showMessage(this.movieNightStatus, '', '');
+        this.showMovieNight(result.data);
+      } else {
+        this.showMessage(this.movieNightStatus, result.data.error, 'error');
+      }
+    } catch (err) {
+      this.showMessage(this.movieNightStatus, messages.networkError, 'error');
+    }
+    this.movieNightButton.disabled = false;
+  }
+
+  // Shows how the group was combined (so everyone can see why), then the movies.
+  showMovieNight(data) {
+    this.movieNightSummary.textContent = '';
+    this.movieNightMovies.textContent = '';
+
+    const lines = data.members.map((member) => messages.groupMember(member.name, member.likedGenres, member.avoidedGenres));
+    if (data.genres.length > 0) {
+      lines.push(messages.groupGenres(data.genres));
+    }
+    if (data.vetoed.length > 0) {
+      lines.push(messages.groupVetoed(data.vetoed));
+    }
+    for (const line of lines) {
+      const paragraph = document.createElement('p');
+      paragraph.textContent = line;
+      this.movieNightSummary.appendChild(paragraph);
+    }
+
+    if (data.movies.length === 0) {
+      this.showMessage(this.movieNightStatus, messages.noGroupMovies, 'error');
+      return;
+    }
+    for (const movie of data.movies) {
+      this.movieNightMovies.appendChild(this.makeMovieCard(movie));
+    }
   }
 
   // Replaces the tile contents with a small rename form.

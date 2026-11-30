@@ -76,6 +76,11 @@ export class ApiClient {
     return this.request('POST', '/recommendations', { likes, avoid });
   }
 
+  // Movie night: one search for several of the account's profiles.
+  getGroupRecommendations(profileIds) {
+    return this.request('POST', '/recommendations/group', { profileIds });
+  }
+
   getEndpointStats() {
     return this.request('GET', '/admin/stats');
   }
@@ -90,6 +95,11 @@ export class ApiClient {
 
   renameProfile(profileId, name) {
     return this.request('PATCH', `/profiles/${profileId}`, { name });
+  }
+
+  // changes can hold name, likes and avoid.
+  updateProfile(profileId, changes) {
+    return this.request('PATCH', `/profiles/${profileId}`, changes);
   }
 
   removeProfile(profileId) {
