@@ -14,7 +14,7 @@ export class ProfileRoutes {
     this.router.get('/', auth.requireAuth, (req, res, next) => this.list(req, res).catch(next));
     this.router.post('/', auth.requireAuth, (req, res, next) => this.create(req, res).catch(next));
     this.router.patch('/:profileId', auth.requireAuth, profileGuard.loadOwnProfile,
-      (req, res, next) => this.rename(req, res).catch(next));
+      (req, res, next) => this.update(req, res).catch(next));
     this.router.delete('/:profileId', auth.requireAuth, profileGuard.loadOwnProfile,
       (req, res, next) => this.remove(req, res).catch(next));
   }
@@ -48,15 +48,33 @@ export class ProfileRoutes {
     res.status(201).json(profile);
   }
 
-  // Only the name can be changed. Any other field in the body (like user_id) is ignored.
-  async rename(req, res) {
-    const name = ProfileRoutes.parseName(req.body.name);
-    if (name === null) {
-      return res.status(400).json({ error: messages.profileNameInvalid });
+  // Only name, likes and avoid can be changed ("likes" and "avoid" describe this viewer's taste and
+  // are used for movie night). Any other field in the body (like user_id) is ignored.
+  async update(req, res) {
+    const changes = {};
+    if (req.body.name !== undefined) {
+      const name = ProfileRoutes.parseName(req.body.name);
+      if (name === null) {
+        return res.status(400).json({ error: messages.profileNameInvalid });
+      }
+      changes.name = name;
+    }
+    for (const field of ['likes', 'avoid']) {
+      if (req.body[field] !== undefined) {
+        // An empty string is allowed: it clears the taste.
+        const text = parseText(req.body[field], { min: 0, max: config.maxTextLength });
+        if (text === null) {
+          return res.status(400).json({ error: messages.tasteInvalid });
+        }
+        changes[field] = text;
+      }
+    }
+    if (Object.keys(changes).length === 0) {
+      return res.status(400).json({ error: messages.nothingToUpdate });
     }
     await this.usage.track(req, res);
 
-    const profile = await this.db.renameProfile(req.profile.id, name);
+    const profile = await this.db.updateProfile(req.profile.id, changes);
     if (!profile) {
       return res.status(409).json({ error: messages.profileNameTaken });
     }

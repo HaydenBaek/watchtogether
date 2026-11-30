@@ -86,7 +86,11 @@ class FakeDatabase {
 
   async listProfiles(userId) {
     this.#check();
-    return this.profiles.filter((p) => p.user_id === userId).map(({ id, name, createdAt }) => ({ id, name, createdAt }));
+    return this.profiles.filter((p) => p.user_id === userId).map((p) => this.#publicProfile(p));
+  }
+
+  #publicProfile({ id, name, likes, avoid, createdAt }) {
+    return { id, name, likes, avoid, createdAt };
   }
 
   async countProfiles(userId) {
@@ -101,9 +105,9 @@ class FakeDatabase {
   async createProfile(userId, name) {
     this.#check();
     if (this.#nameTaken(userId, name)) return null;
-    const profile = { id: this.nextProfileId++, user_id: userId, name, createdAt: new Date() };
+    const profile = { id: this.nextProfileId++, user_id: userId, name, likes: '', avoid: '', createdAt: new Date() };
     this.profiles.push(profile);
-    return { id: profile.id, name, createdAt: profile.createdAt };
+    return this.#publicProfile(profile);
   }
 
   async findOwnedProfile(profileId, userId) {
@@ -112,12 +116,14 @@ class FakeDatabase {
     return profile && { id: profile.id, name: profile.name };
   }
 
-  async renameProfile(profileId, name) {
+  async updateProfile(profileId, changes) {
     this.#check();
     const profile = this.profiles.find((p) => p.id === profileId);
-    if (this.#nameTaken(profile.user_id, name, profileId)) return null;
-    profile.name = name;
-    return { id: profile.id, name, createdAt: profile.createdAt };
+    if (changes.name && this.#nameTaken(profile.user_id, changes.name, profileId)) return null;
+    for (const column of ['name', 'likes', 'avoid']) {
+      if (column in changes) profile[column] = changes[column];
+    }
+    return this.#publicProfile(profile);
   }
 
   async deleteProfile(profileId) {
@@ -406,6 +412,17 @@ test('profiles: create, list, rename and delete, with unique names and a limit o
 
   result = await request('PATCH', `/profiles/${samId}`, { body: { name: 'Sam 2' }, cookie });
   assert.deepEqual([result.status, result.data.name], [200, 'Sam 2']);
+  // Tastes (used for movie night) are saved on the profile; an empty string clears one.
+  result = await request('PATCH', `/profiles/${samId}`, { body: { likes: 'funny movies', avoid: 'scary' }, cookie });
+  assert.deepEqual([result.status, result.data.name, result.data.likes, result.data.avoid], [200, 'Sam 2', 'funny movies', 'scary']);
+  result = await request('PATCH', `/profiles/${samId}`, { body: { avoid: '' }, cookie });
+  assert.deepEqual([result.data.likes, result.data.avoid], ['funny movies', '']);
+  result = await request('PATCH', `/profiles/${samId}`, { body: { likes: 'x'.repeat(301) }, cookie });
+  assert.deepEqual([result.status, result.data.error], [400, messages.tasteInvalid]);
+  result = await request('PATCH', `/profiles/${samId}`, { body: { likes: 42 }, cookie });
+  assert.deepEqual([result.status, result.data.error], [400, messages.tasteInvalid]);
+  result = await request('PATCH', `/profiles/${samId}`, { body: { user_id: 1 }, cookie });
+  assert.deepEqual([result.status, result.data.error], [400, messages.nothingToUpdate]);
   result = await request('PATCH', '/profiles/abc', { body: { name: 'x' }, cookie });
   assert.deepEqual([result.status, result.data.error], [400, messages.invalidId]);
 

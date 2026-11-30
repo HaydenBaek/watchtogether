@@ -29,8 +29,14 @@ CREATE TABLE IF NOT EXISTS profiles (
   id SERIAL PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   name TEXT NOT NULL CHECK (char_length(name) BETWEEN 1 AND 30),
+  likes TEXT NOT NULL DEFAULT '' CHECK (char_length(likes) <= 300), -- what this viewer likes (for movie night)
+  avoid TEXT NOT NULL DEFAULT '' CHECK (char_length(avoid) <= 300), -- what this viewer wants to avoid
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Databases created before movie night have a profiles table without the two taste columns.
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS likes TEXT NOT NULL DEFAULT '' CHECK (char_length(likes) <= 300);
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS avoid TEXT NOT NULL DEFAULT '' CHECK (char_length(avoid) <= 300);
 
 -- Profile names are unique within an account, ignoring upper/lower case.
 CREATE UNIQUE INDEX IF NOT EXISTS profiles_user_name_idx ON profiles (user_id, LOWER(name));

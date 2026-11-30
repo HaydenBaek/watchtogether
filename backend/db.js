@@ -8,6 +8,11 @@ const WATCHLIST_COLUMNS =
 // The only columns a client may change on an existing item.
 const EDITABLE_WATCHLIST_COLUMNS = ['status', 'rating', 'notes'];
 
+// Columns returned for a profile.
+const PROFILE_COLUMNS = 'id, name, likes, avoid, created_at AS "createdAt"';
+// The only columns a client may change on an existing profile.
+const EDITABLE_PROFILE_COLUMNS = ['name', 'likes', 'avoid'];
+
 export class Database {
   constructor(connectionString) {
     // One shared connection pool. A few connections are plenty for this app,
@@ -99,7 +104,7 @@ export class Database {
   // The account's profiles, oldest first.
   async listProfiles(userId) {
     const result = await this.pool.query(
-      'SELECT id, name, created_at AS "createdAt" FROM profiles WHERE user_id = $1 ORDER BY id',
+      `SELECT ${PROFILE_COLUMNS} FROM profiles WHERE user_id = $1 ORDER BY id`,
       [userId]
     );
     return result.rows;
@@ -118,7 +123,7 @@ export class Database {
   async createProfile(userId, name) {
     try {
       const result = await this.pool.query(
-        'INSERT INTO profiles (user_id, name) VALUES ($1, $2) RETURNING id, name, created_at AS "createdAt"',
+        `INSERT INTO profiles (user_id, name) VALUES ($1, $2) RETURNING ${PROFILE_COLUMNS}`,
         [userId, name]
       );
       return result.rows[0];
@@ -137,12 +142,16 @@ export class Database {
     return result.rows[0];
   }
 
+  // changes can hold name, likes and avoid. Anything else is dropped here as a second line of
+  // defence, so the column names put into the SQL never come from the client.
   // Returns the updated profile, or null if another profile in the account already has that name.
-  async renameProfile(profileId, name) {
+  async updateProfile(profileId, changes) {
+    const columns = Object.keys(changes).filter((column) => EDITABLE_PROFILE_COLUMNS.includes(column));
+    const assignments = columns.map((column, index) => `${column} = $${index + 1}`).join(', ');
     try {
       const result = await this.pool.query(
-        'UPDATE profiles SET name = $1 WHERE id = $2 RETURNING id, name, created_at AS "createdAt"',
-        [name, profileId]
+        `UPDATE profiles SET ${assignments} WHERE id = $${columns.length + 1} RETURNING ${PROFILE_COLUMNS}`,
+        [...columns.map((column) => changes[column]), profileId]
       );
       return result.rows[0];
     } catch (err) {
