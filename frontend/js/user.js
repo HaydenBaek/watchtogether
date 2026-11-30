@@ -104,30 +104,9 @@ class UserPage extends Page {
     }
   }
 
-  // Builds one movie card with a Save button. textContent is used so movie text can't inject HTML.
+  // The shared movie card plus a Save button for the watchlist.
   makeMovieCard(movie) {
-    const card = document.createElement('div');
-    card.className = 'movie-card';
-
-    if (movie.poster) {
-      const image = document.createElement('img');
-      image.src = movie.poster;
-      image.alt = movie.title;
-      card.appendChild(image);
-    } else {
-      const placeholder = document.createElement('div');
-      placeholder.className = 'no-poster';
-      placeholder.textContent = messages.noPoster;
-      card.appendChild(placeholder);
-    }
-
-    const title = document.createElement('strong');
-    title.textContent = `${movie.title} (${movie.year})`;
-    card.appendChild(title);
-
-    const overview = document.createElement('p');
-    overview.textContent = movie.overview;
-    card.appendChild(overview);
+    const card = super.makeMovieCard(movie);
 
     const saveButton = document.createElement('button');
     const alreadySaved = this.savedTmdbIds.has(movie.id);

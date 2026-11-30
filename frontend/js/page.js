@@ -32,6 +32,34 @@ export class Page {
     warning.hidden = !usage.exhausted;
   }
 
+  // Builds one movie card (poster, title, overview). textContent is used so movie text can't inject HTML.
+  makeMovieCard(movie) {
+    const card = document.createElement('div');
+    card.className = 'movie-card';
+
+    if (movie.poster) {
+      const image = document.createElement('img');
+      image.src = movie.poster;
+      image.alt = movie.title;
+      card.appendChild(image);
+    } else {
+      const placeholder = document.createElement('div');
+      placeholder.className = 'no-poster';
+      placeholder.textContent = messages.noPoster;
+      card.appendChild(placeholder);
+    }
+
+    const title = document.createElement('strong');
+    title.textContent = `${movie.title} (${movie.year})`;
+    card.appendChild(title);
+
+    const overview = document.createElement('p');
+    overview.textContent = movie.overview;
+    card.appendChild(overview);
+
+    return card;
+  }
+
   // 401 means the login is gone: go back to the login page. Returns true when the page is leaving.
   leaveIfLoggedOut(result) {
     if (result.status === 401) {
