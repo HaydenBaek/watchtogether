@@ -1,0 +1,563 @@
+openapi: 3.0.3
+info:
+  title: WatchTogether API
+  version: 1.0.0
+  description: |
+    REST API for WatchTogether. One **account** can have several **profiles** (like Netflix), and each
+    profile has its own **watchlist**. A self-hosted Hugging Face model reads what a user feels like
+    watching and picks genres, and TMDB supplies matching movies.
+
+    **API version:** `v1` (every path below starts with `/api/v1`).
+
+    ## Authentication
+    Log in with `POST /auth/login`. The server sets a signed JWT in an **HttpOnly cookie** named `token`
+    (valid for 1 hour). The browser sends it automatically; the token is never readable by JavaScript.
+    In this page, log in first and then use "Try it out": the cookie is sent for you.
+
+    ## Roles
+    `user` (default) and `admin`. Admin-only endpoints return **403** to regular users.
+    Profiles and watchlist items belong to one account. Asking for another account's profile returns **404**.
+
+    ## Free API calls
+    Each account has **20 free calls**. A request to a functional endpoint counts once it has passed
+    login and input validation (so 400, 401, 403 and 404 replies are not counted). Register, login,
+    logout, health, this documentation and CORS preflight are never counted. The server stores the
+    count and returns it on each response in the headers `X-Api-Calls-Used`, `X-Free-Calls-Limit` and
+    `X-Free-Calls-Exhausted`. When the free calls are used up, requests **still succeed**;
+    `X-Free-Calls-Exhausted` is just `true`.
+
+    ## Errors
+    Every error has the shape `{ "error": "Readable message" }`.
+servers:
+  - url: /api/v1
+tags:
+  - name: Auth
+  - name: Users
+  - name: Profiles
+  - name: Watchlist
+  - name: AI
+  - name: Admin
+  - name: System
+security:
+  - cookieAuth: []
+
+paths:
+  /health:
+    get:
+      tags: [System]
+      summary: Check that the server is running
+      security: []
+      responses:
+        '200':
+          description: The server is up.
+          content:
+            application/json:
+              example: { status: ok }
+
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Create an account
+      description: Not counted as an API call. Rate limited per IP address.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email, example: sam@example.com }
+                password: { type: string, minLength: 8, maxLength: 72, example: correct-horse-9 }
+      responses:
+        '201':
+          description: Account created. The role is always `user`.
+          content:
+            application/json:
+              example: { message: Account created. You can now log in. }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: Email already registered.
+          content:
+            application/json:
+              example: { error: That email is already registered. }
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in and receive the token cookie
+      description: >
+        On success the response sets the `token` cookie (HttpOnly, Secure and SameSite=None in production).
+        Not counted as an API call. Rate limited per IP address.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email, example: john@john.com }
+                password: { type: string, example: '123' }
+      responses:
+        '200':
+          description: Logged in. The cookie is set.
+          headers:
+            Set-Cookie:
+              schema: { type: string, example: token=eyJhbGciOi...; Path=/; HttpOnly; Secure; SameSite=None }
+          content:
+            application/json:
+              example: { message: Logged in., role: user }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: Wrong email or password (the same message for both, on purpose).
+          content:
+            application/json:
+              example: { error: Wrong email or password. }
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Log out (clears the token cookie)
+      description: Not counted as an API call.
+      security: []
+      responses:
+        '200':
+          description: The cookie is cleared.
+          content:
+            application/json:
+              example: { message: Logged out. }
+
+  /users/me:
+    get:
+      tags: [Users]
+      summary: Read my account and API consumption
+      responses:
+        '200':
+          description: The logged-in account.
+          headers:
+            X-Api-Calls-Used: { $ref: '#/components/headers/XApiCallsUsed' }
+            X-Free-Calls-Limit: { $ref: '#/components/headers/XFreeCallsLimit' }
+            X-Free-Calls-Exhausted: { $ref: '#/components/headers/XFreeCallsExhausted' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+              example: { email: john@john.com, role: user, apiCalls: 21, freeCallLimit: 20, freeCallsExhausted: true }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /profiles:
+    get:
+      tags: [Profiles]
+      summary: List my profiles
+      responses:
+        '200':
+          description: The profiles in my account.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Profile' }
+              example:
+                - { id: 1, name: Sam, createdAt: '2026-11-30T02:13:32.461Z' }
+                - { id: 3, name: Kids, createdAt: '2026-11-30T02:14:10.000Z' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Profiles]
+      summary: Create a profile (up to 5 per account)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 30, example: Kids }
+      responses:
+        '201':
+          description: Profile created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profile' }
+              example: { id: 3, name: Kids, createdAt: '2026-11-30T02:14:10.000Z' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Name already used in this account, or the 5-profile limit is reached.
+          content:
+            application/json:
+              example: { error: You already have a profile with that name. }
+
+  /profiles/{profileId}:
+    parameters:
+      - $ref: '#/components/parameters/ProfileId'
+    patch:
+      tags: [Profiles]
+      summary: Rename a profile
+      description: Only `name` can be changed. Any other field in the body is ignored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 30, example: Sam (work) }
+      responses:
+        '200':
+          description: The updated profile.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profile' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/ProfileNotFound'
+        '409':
+          description: Another profile in this account already has that name.
+          content:
+            application/json:
+              example: { error: You already have a profile with that name. }
+    delete:
+      tags: [Profiles]
+      summary: Delete a profile and its watchlist
+      responses:
+        '204':
+          description: Deleted. No body.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/ProfileNotFound'
+
+  /profiles/{profileId}/watchlist:
+    parameters:
+      - $ref: '#/components/parameters/ProfileId'
+    get:
+      tags: [Watchlist]
+      summary: List a profile's saved movies
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Only return items with this status.
+          schema: { type: string, enum: [to_watch, watched] }
+      responses:
+        '200':
+          description: The saved movies, newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/WatchlistItem' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/ProfileNotFound'
+    post:
+      tags: [Watchlist]
+      summary: Save a movie to a profile's watchlist
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tmdbId, title]
+              properties:
+                tmdbId: { type: integer, minimum: 1, example: 603 }
+                title: { type: string, minLength: 1, maxLength: 200, example: The Matrix }
+                year: { type: string, pattern: '^\d{4}$', example: '1999' }
+                poster:
+                  type: string
+                  nullable: true
+                  description: Must start with https://image.tmdb.org/t/p/
+                  example: https://image.tmdb.org/t/p/w342/abc.jpg
+                status: { type: string, enum: [to_watch, watched], default: to_watch }
+                rating: { type: integer, minimum: 1, maximum: 5, nullable: true }
+                notes: { type: string, maxLength: 500 }
+      responses:
+        '201':
+          description: Saved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WatchlistItem' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/ProfileNotFound'
+        '409':
+          description: That movie is already on this profile's watchlist.
+          content:
+            application/json:
+              example: { error: "That movie is already on this profile's watchlist." }
+
+  /profiles/{profileId}/watchlist/{itemId}:
+    parameters:
+      - $ref: '#/components/parameters/ProfileId'
+      - $ref: '#/components/parameters/ItemId'
+    patch:
+      tags: [Watchlist]
+      summary: Update a saved movie (status, rating, notes)
+      description: >
+        Only `status`, `rating` and `notes` can be changed; the movie itself cannot.
+        Other fields in the body are ignored. Send at least one of the three.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string, enum: [to_watch, watched] }
+                rating: { type: integer, minimum: 1, maximum: 5, nullable: true }
+                notes: { type: string, maxLength: 500 }
+            example: { status: watched, rating: 5, notes: Loved it }
+      responses:
+        '200':
+          description: The updated item.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WatchlistItem' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: The profile or the item was not found.
+          content:
+            application/json:
+              example: { error: Watchlist item not found. }
+    delete:
+      tags: [Watchlist]
+      summary: Remove a saved movie
+      responses:
+        '204':
+          description: Removed. No body.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: The profile or the item was not found.
+          content:
+            application/json:
+              example: { error: Watchlist item not found. }
+
+  /recommendations:
+    post:
+      tags: [AI]
+      summary: Get movies from a description (AI)
+      description: >
+        A self-hosted zero-shot classification model (MoritzLaurer/deberta-v3-xsmall-zeroshot-v1.1-all-33)
+        scores the text against a fixed list of 14 genres. Only genres from that list can come out of the model,
+        and the server then asks TMDB for matching movies. The model's output is treated as untrusted: it can
+        only select a genre from the fixed list and has no way to change data or trigger any action.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [likes]
+              properties:
+                likes: { type: string, maxLength: 300, example: a funny space adventure }
+                avoid: { type: string, maxLength: 300, example: scary stuff }
+      responses:
+        '200':
+          description: The detected genres and up to 5 movies (the lists can be empty).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Recommendations' }
+              example:
+                genres: [comedy, science fiction]
+                movies:
+                  - id: 1
+                    title: Example Movie
+                    year: '2020'
+                    overview: A short description.
+                    poster: https://image.tmdb.org/t/p/w342/abc.jpg
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          description: The model or TMDB failed.
+          content:
+            application/json:
+              example: { error: Could not get movies right now. Please try again. }
+
+  /admin/users:
+    get:
+      tags: [Admin]
+      summary: "Admin: API consumption per account (Table B)"
+      responses:
+        '200':
+          description: Every account with its profile count and total requests.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/AdminUser' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /admin/stats:
+    get:
+      tags: [Admin]
+      summary: "Admin: requests served per endpoint (Table A)"
+      responses:
+        '200':
+          description: Each method and route pattern with the number of requests it has served.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/EndpointStat' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: token
+      description: Signed JWT in an HttpOnly cookie, set by POST /auth/login. Expires after 1 hour.
+
+  headers:
+    XApiCallsUsed:
+      description: Counted API calls this account has made, including this one.
+      schema: { type: integer, example: 21 }
+    XFreeCallsLimit:
+      description: Free calls per account.
+      schema: { type: integer, example: 20 }
+    XFreeCallsExhausted:
+      description: "`true` once the free calls are used up. Requests still succeed."
+      schema: { type: string, enum: ['true', 'false'], example: 'true' }
+
+  parameters:
+    ProfileId:
+      name: profileId
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+      example: 1
+    ItemId:
+      name: itemId
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+      example: 1
+
+  responses:
+    BadRequest:
+      description: The input is missing or not valid.
+      content:
+        application/json:
+          example: { error: Profile name must be 1 to 30 characters. }
+    Unauthorized:
+      description: Not logged in, or the token is invalid or expired.
+      content:
+        application/json:
+          example: { error: You need to log in first. }
+    Forbidden:
+      description: Logged in, but not an administrator.
+      content:
+        application/json:
+          example: { error: Admins only. }
+    ProfileNotFound:
+      description: The profile does not exist or belongs to another account.
+      content:
+        application/json:
+          example: { error: Profile not found. }
+    TooManyRequests:
+      description: Too many login or register attempts from this address.
+      content:
+        application/json:
+          example: { error: Too many attempts. Please wait a few minutes and try again. }
+
+  schemas:
+    Me:
+      type: object
+      properties:
+        email: { type: string }
+        role: { type: string, enum: [user, admin] }
+        apiCalls: { type: integer }
+        freeCallLimit: { type: integer }
+        freeCallsExhausted: { type: boolean }
+    Profile:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        createdAt: { type: string, format: date-time }
+    WatchlistItem:
+      type: object
+      properties:
+        id: { type: integer }
+        tmdbId: { type: integer }
+        title: { type: string }
+        year: { type: string }
+        poster: { type: string, nullable: true }
+        status: { type: string, enum: [to_watch, watched] }
+        rating: { type: integer, nullable: true }
+        notes: { type: string }
+        createdAt: { type: string, format: date-time }
+    Recommendations:
+      type: object
+      properties:
+        genres:
+          type: array
+          items: { type: string }
+        movies:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              title: { type: string }
+              year: { type: string }
+              overview: { type: string }
+              poster: { type: string, nullable: true }
+    AdminUser:
+      type: object
+      properties:
+        id: { type: integer }
+        email: { type: string }
+        role: { type: string, enum: [user, admin] }
+        createdAt: { type: string, format: date-time }
+        profileCount: { type: integer }
+        totalRequests: { type: integer }
+      example: { id: 1, email: john@john.com, role: user, createdAt: '2026-11-13T04:17:06.133Z', profileCount: 2, totalRequests: 143 }
+    EndpointStat:
+      type: object
+      properties:
+        method: { type: string }
+        endpoint: { type: string }
+        totalRequests: { type: integer }
+      example: { method: GET, endpoint: /api/v1/profiles/:profileId/watchlist, totalRequests: 145 }

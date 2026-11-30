@@ -233,6 +233,28 @@ async function logIn(email, password) {
   return result.cookie.split(';')[0];
 }
 
+test('the API documentation is served at /doc/ and describes every endpoint', async () => {
+  const origin = baseUrl.replace('/api/v1', '');
+  const page = await fetch(`${origin}/doc/`);
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get('content-type'), /text\/html/);
+
+  const { parse } = await import('yaml');
+  const { readFile } = await import('node:fs/promises');
+  const spec = parse(await readFile(new URL('../docs/openapi.yaml', import.meta.url), 'utf8'));
+  const documented = Object.entries(spec.paths)
+    .flatMap(([path, operations]) => Object.keys(operations).filter((m) => ['get', 'post', 'patch', 'delete'].includes(m)).map((m) => `${m.toUpperCase()} ${path}`));
+  for (const endpoint of [
+    'POST /auth/register', 'POST /auth/login', 'POST /auth/logout', 'GET /users/me',
+    'GET /profiles', 'POST /profiles', 'PATCH /profiles/{profileId}', 'DELETE /profiles/{profileId}',
+    'GET /profiles/{profileId}/watchlist', 'POST /profiles/{profileId}/watchlist',
+    'PATCH /profiles/{profileId}/watchlist/{itemId}', 'DELETE /profiles/{profileId}/watchlist/{itemId}',
+    'POST /recommendations', 'GET /admin/users', 'GET /admin/stats', 'GET /health',
+  ]) {
+    assert.ok(documented.includes(endpoint), `${endpoint} is missing from docs/openapi.yaml`);
+  }
+});
+
 test('health check and unknown routes', async () => {
   const health = await request('GET', '/health');
   assert.deepEqual([health.status, health.data], [200, { status: 'ok' }]);

@@ -5,6 +5,9 @@ import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
+import swaggerUi from 'swagger-ui-express';
+import { readFileSync } from 'fs';
+import { parse as parseYaml } from 'yaml';
 import rateLimit from 'express-rate-limit';
 import { config } from './config.js';
 import { messages } from './messages.js';
@@ -25,6 +28,12 @@ export class App {
     this.classifier = classifier;
     this.server = null; // set by start()
     this.app = express();
+
+    // API documentation (Swagger UI) at /doc/. Mounted before helmet because Swagger UI needs its own
+    // scripts and styles, which helmet's default content security policy would block.
+    const openApiSpec = parseYaml(readFileSync(new URL('./docs/openapi.yaml', import.meta.url), 'utf8'));
+    this.app.use('/doc', swaggerUi.serve, swaggerUi.setup(openApiSpec, { customSiteTitle: 'WatchTogether API' }));
+    this.app.get('/', (req, res) => res.redirect('/doc/'));
 
     // Render sits behind a proxy; this makes req.ip (used by the rate limiter) the real client address.
     this.app.set('trust proxy', 1);
