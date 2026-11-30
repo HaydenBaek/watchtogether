@@ -12,9 +12,13 @@
     <div>
       <span id="user-email"></span>
       <span id="api-calls" class="usage"></span>
+      <button id="switch-button">Switch profile</button>
       <button id="logout-button">Logout</button>
     </div>
   </div>
+
+  <p id="free-call-warning" class="warning" hidden></p>
+  <h2 id="profile-heading"></h2>
 
   <div class="box">
     <label for="likes">What do you feel like watching?</label>
@@ -27,6 +31,12 @@
 
   <p id="genres"></p>
   <div id="movies" class="movies"></div>
+
+  <div class="box">
+    <h2>Your watchlist</h2>
+    <p id="watchlist-status" class="message"></p>
+    <div id="watchlist"></div>
+  </div>
 
   <p id="attribution" class="attribution"></p>
 
