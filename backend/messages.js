@@ -1,7 +1,8 @@
 // All messages the backend sends to the client live here.
 export const messages = {
   invalidEmail: 'Please enter a valid email address.',
-  passwordRequired: 'Password is required.',
+  passwordRequired: 'Password must be 8 to 72 characters.',
+  tooManyAttempts: 'Too many attempts. Please wait a few minutes and try again.',
   emailTaken: 'That email is already registered.',
   registered: 'Account created. You can now log in.',
   badCredentials: 'Wrong email or password.',

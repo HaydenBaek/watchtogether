@@ -1,5 +1,6 @@
 // Register, login and logout.
 import express from 'express';
+import { config } from '../config.js';
 import { messages } from '../messages.js';
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -22,7 +23,12 @@ export class AuthRoutes {
     if (typeof email !== 'string' || !emailPattern.test(email)) {
       return res.status(400).json({ error: messages.invalidEmail });
     }
-    if (typeof password !== 'string' || password === '') {
+    // bcrypt only reads the first 72 bytes, so longer passwords are refused instead of silently cut.
+    if (
+      typeof password !== 'string' ||
+      password.length < config.minPasswordLength ||
+      Buffer.byteLength(password) > config.maxPasswordLength
+    ) {
       return res.status(400).json({ error: messages.passwordRequired });
     }
 

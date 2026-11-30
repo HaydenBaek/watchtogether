@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { App } from '../app.js';
 import jwt from 'jsonwebtoken';
 import { Auth } from '../middleware/auth.js';
+import { config } from '../config.js';
 import { messages } from '../messages.js';
 
 // Stands in for Database: same methods, but keeps everything in arrays.
@@ -247,12 +248,49 @@ test('register validates input and rejects a taken email', async () => {
   result = await request('POST', '/auth/register', { body: { email: 'user@test.com', password: '' } });
   assert.deepEqual([result.status, result.data.error], [400, messages.passwordRequired]);
 
+  // 8 to 72 characters.
+  for (const password of ['short', 'x'.repeat(73)]) {
+    result = await request('POST', '/auth/register', { body: { email: 'user@test.com', password } });
+    assert.deepEqual([result.status, result.data.error], [400, messages.passwordRequired]);
+  }
+
   result = await request('POST', '/auth/register', { body: { email: 'user@test.com', password: 'userpass' } });
   assert.deepEqual([result.status, result.data.message], [201, messages.registered]);
 
   // Emails are stored in lowercase, so a different case is still the same account.
-  result = await request('POST', '/auth/register', { body: { email: 'USER@test.com', password: 'other' } });
+  result = await request('POST', '/auth/register', { body: { email: 'USER@test.com', password: 'otherpass' } });
   assert.deepEqual([result.status, result.data.error], [409, messages.emailTaken]);
+});
+
+test('register cannot choose a role: everyone starts as a regular user', async () => {
+  const result = await request('POST', '/auth/register', { body: { email: 'sneaky@test.com', password: 'sneakypass', role: 'admin' } });
+  assert.equal(result.status, 201);
+  assert.equal(db.users.find((u) => u.email === 'sneaky@test.com').role, 'user');
+});
+
+test('security headers are set, and login attempts are rate limited per address', async () => {
+  const health = await fetch(`${baseUrl}/health`);
+  assert.equal(health.headers.get('x-content-type-options'), 'nosniff');
+  assert.ok(health.headers.get('strict-transport-security'));
+
+  // A second app with a tiny limit, so the test does not need 100 requests.
+  const original = config.authRateLimit;
+  config.authRateLimit = { windowMs: 60000, max: 3 };
+  const limited = new App(db, auth, new FakeClassifier(), tmdb).app.listen(0);
+  config.authRateLimit = original;
+  await new Promise((resolve) => limited.once('listening', resolve));
+  try {
+    const url = `http://127.0.0.1:${limited.address().port}/api/v1/auth/login`;
+    const attempt = () => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'user@test.com', password: 'wrong' }) });
+    for (let i = 0; i < 3; i += 1) {
+      assert.equal((await attempt()).status, 401);
+    }
+    const blocked = await attempt();
+    assert.equal(blocked.status, 429);
+    assert.equal((await blocked.json()).error, messages.tooManyAttempts);
+  } finally {
+    await new Promise((resolve) => limited.close(resolve));
+  }
 });
 
 test('login sets an httpOnly cookie, and gives one message for any wrong login', async () => {
@@ -454,7 +492,7 @@ test('only admins can list users, and password hashes are never sent', async () 
   const adminCookie = await logIn('admin@test.com', 'adminpass');
   result = await request('GET', '/admin/users', { cookie: adminCookie });
   assert.equal(result.status, 200);
-  assert.deepEqual(result.data.map((u) => u.email).sort(), ['admin@test.com', 'counter@test.com', 'user@test.com', 'viewer@test.com']);
+  assert.deepEqual(result.data.map((u) => u.email).sort(), ['admin@test.com', 'counter@test.com', 'sneaky@test.com', 'user@test.com', 'viewer@test.com']);
   for (const user of result.data) {
     assert.equal(user.password_hash, undefined);
   }

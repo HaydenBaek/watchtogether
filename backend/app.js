@@ -4,6 +4,8 @@
 import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
 import { config } from './config.js';
 import { messages } from './messages.js';
 import { UsageTracker } from './middleware/usage.js';
@@ -24,6 +26,11 @@ export class App {
     this.server = null; // set by start()
     this.app = express();
 
+    // Render sits behind a proxy; this makes req.ip (used by the rate limiter) the real client address.
+    this.app.set('trust proxy', 1);
+    // Standard security headers (nosniff, no framing, HSTS, ...).
+    this.app.use(helmet());
+
     // Only our frontend may call this API, and it may send cookies.
     // exposedHeaders lets the browser read the free-call counters from the response.
     this.app.use(cors({
@@ -34,6 +41,16 @@ export class App {
     // Bodies bigger than the limit are rejected before they are read into memory.
     this.app.use(express.json({ limit: config.maxBodySize }));
     this.app.use(cookieParser());
+
+    // Slows down password guessing and mass sign-ups from one address.
+    const authLimiter = rateLimit({
+      ...config.authRateLimit,
+      standardHeaders: true,
+      legacyHeaders: false,
+      handler: (req, res) => res.status(429).json({ error: messages.tooManyAttempts }),
+    });
+    this.app.use('/api/v1/auth/login', authLimiter);
+    this.app.use('/api/v1/auth/register', authLimiter);
 
     // Lets the host (and us) check that the server is up.
     this.app.get('/api/v1/health', (req, res) => {

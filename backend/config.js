@@ -14,6 +14,9 @@ export const config = {
 
   sessionSeconds: 60 * 60, // a login lasts 1 hour (used by both the JWT and the cookie)
   bcryptRounds: 10,
+  minPasswordLength: 8,
+  maxPasswordLength: 72, // bcrypt ignores everything after 72 bytes
+  authRateLimit: { windowMs: 15 * 60 * 1000, max: 100 }, // login + register attempts per IP
   maxBodySize: '10kb', // inputs are at most 300 characters, so 10 KB is plenty
   maxTextLength: 300,
   maxProfilesPerAccount: 5,
