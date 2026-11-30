@@ -1,4 +1,6 @@
 // All calls to the backend live here.
+import { messages } from './messages.js';
+
 // Put your deployed backend URL here (ending in /api/v1).
 const PRODUCTION_API_URL = 'https://watchtogether-api-n4lb.onrender.com/api/v1';
 const LOCAL_API_URL = 'http://localhost:4537/api/v1';
@@ -10,7 +12,7 @@ export class ApiClient {
     this.baseUrl = isLocal ? LOCAL_API_URL : PRODUCTION_API_URL;
   }
 
-  // Sends a request and returns { status, data }. Never throws on HTTP errors.
+  // Sends a request and returns { status, data, usage }. Never throws on HTTP errors.
   // credentials: 'include' makes the browser send the login cookie.
   async request(method, path, body) {
     const options = {
@@ -23,8 +25,31 @@ export class ApiClient {
     }
 
     const response = await fetch(this.baseUrl + path, options);
-    const data = await response.json();
-    return { status: response.status, data: data };
+    const usage = ApiClient.readUsage(response);
+
+    // 204 has no body. A body that is not JSON (e.g. a gateway error page) becomes a readable error.
+    if (response.status === 204) {
+      return { status: 204, data: null, usage };
+    }
+    try {
+      return { status: response.status, data: await response.json(), usage };
+    } catch (err) {
+      return { status: response.status, data: { error: messages.unexpectedResponse }, usage };
+    }
+  }
+
+  // Reads the free-call counters the server sends on every counted response.
+  // Returns null when the response has none (register, login, logout, or a request that was not counted).
+  static readUsage(response) {
+    const used = response.headers.get('X-Api-Calls-Used');
+    if (used === null) {
+      return null;
+    }
+    return {
+      used: Number(used),
+      limit: Number(response.headers.get('X-Free-Calls-Limit')),
+      exhausted: response.headers.get('X-Free-Calls-Exhausted') === 'true',
+    };
   }
 
   register(email, password) {
@@ -49,5 +74,41 @@ export class ApiClient {
 
   getRecommendations(likes, avoid) {
     return this.request('POST', '/recommendations', { likes, avoid });
+  }
+
+  getEndpointStats() {
+    return this.request('GET', '/admin/stats');
+  }
+
+  listProfiles() {
+    return this.request('GET', '/profiles');
+  }
+
+  createProfile(name) {
+    return this.request('POST', '/profiles', { name });
+  }
+
+  renameProfile(profileId, name) {
+    return this.request('PATCH', `/profiles/${profileId}`, { name });
+  }
+
+  removeProfile(profileId) {
+    return this.request('DELETE', `/profiles/${profileId}`);
+  }
+
+  listWatchlist(profileId) {
+    return this.request('GET', `/profiles/${profileId}/watchlist`);
+  }
+
+  addToWatchlist(profileId, movie) {
+    return this.request('POST', `/profiles/${profileId}/watchlist`, movie);
+  }
+
+  updateWatchlistItem(profileId, itemId, changes) {
+    return this.request('PATCH', `/profiles/${profileId}/watchlist/${itemId}`, changes);
+  }
+
+  removeFromWatchlist(profileId, itemId) {
+    return this.request('DELETE', `/profiles/${profileId}/watchlist/${itemId}`);
   }
 }
