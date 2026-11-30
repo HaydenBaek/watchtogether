@@ -8,18 +8,31 @@
 </head>
 <body>
   <div class="top-bar">
-    <h1>Admin: Registered Users</h1>
+    <h1>Admin dashboard</h1>
     <button id="logout-button">Logout</button>
   </div>
 
   <p id="status" class="message"></p>
 
-  <table id="users-table" hidden>
-    <thead>
-      <tr><th>ID</th><th>Email</th><th>Role</th><th>Created</th><th>API calls</th></tr>
-    </thead>
-    <tbody id="users-body"></tbody>
-  </table>
+  <div class="box">
+    <h2>Table A: API endpoint statistics</h2>
+    <table id="stats-table" hidden>
+      <thead>
+        <tr><th>Method</th><th>Endpoint</th><th>Total Requests</th></tr>
+      </thead>
+      <tbody id="stats-body"></tbody>
+    </table>
+  </div>
+
+  <div class="box">
+    <h2>Table B: User API consumption</h2>
+    <table id="users-table" hidden>
+      <thead>
+        <tr><th>ID</th><th>Email</th><th>Role</th><th>Profiles</th><th>Total Requests</th></tr>
+      </thead>
+      <tbody id="users-body"></tbody>
+    </table>
+  </div>
 
   <script type="module" src="js/admin.js"></script>
 </body>
