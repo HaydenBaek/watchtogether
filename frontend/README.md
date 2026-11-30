@@ -4,7 +4,7 @@ Plain HTML, CSS and JavaScript (ES modules). No build step.
 
 ## Pages
 - `index.html` – register and login (input is checked in the browser before it is sent; the server checks again)
-- `profiles.html` – "Who's watching?": choose, add, rename or remove profiles; shows API calls used and the free-call warning
+- `profiles.html` – "Who's watching?": choose, add, rename or remove profiles, save what each profile likes and avoids (**Tastes**), and run **Movie night** for 2 to 5 ticked profiles; shows API calls used and the free-call warning
 - `user.html` – the active profile's AI movie finder and watchlist (save, update status/rating/notes, remove)
 - `admin.html` – admins only: Table A (requests per endpoint) and Table B (requests per account), both built from server data
 

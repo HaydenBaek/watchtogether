@@ -88,7 +88,7 @@ The tests in `test/` run the real app with fakes for the database, the AI model 
 
 **API documentation:** Swagger UI at `http://localhost:4537/doc/` (in production `https://<api-url>/doc/`). The spec is `docs/openapi.yaml`; a test fails if an endpoint is missing from it, so keep it in sync when you change a route.
 
-**End-to-end smoke test:** with the server and database running, `npm run smoke` makes 61 real HTTP checks (CRUD, validation, ownership, admin access, expired tokens, usage counting, the 20-call behaviour). It creates throwaway `smoke-...@example.test` accounts, so use a local or test database. Optional variables: `API_URL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`; `JWT_SECRET` (from `.env`) enables the expired-token checks. Login and register are rate limited to 100 attempts per 15 minutes per IP; restart the server to reset the counter while testing.
+**End-to-end smoke test:** with the server and database running, `npm run smoke` makes 67 real HTTP checks (CRUD, validation, ownership, movie night, admin access, expired tokens, usage counting, the 20-call behaviour). It creates throwaway `smoke-...@example.test` accounts, so use a local or test database. Optional variables: `API_URL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`; `JWT_SECRET` (from `.env`) enables the expired-token checks. Login and register are rate limited to 100 attempts per 15 minutes per IP; restart the server to reset the counter while testing.
 
 ## 7. Deploy (Render, free plan)
 `render.yaml` in the repo root describes all three pieces: the API (Node web service), the client (static site, a different origin) and a PostgreSQL database.

@@ -151,6 +151,19 @@ async function run() {
   const ai = await call('POST', '/recommendations', { cookie: bob.cookie, body: { likes: 'a funny space adventure' } });
   check('valid request returns 200 with genres and movies', ai.status === 200 && Array.isArray(ai.data.genres) && Array.isArray(ai.data.movies));
 
+  console.log('\nMovie night (group search)');
+  const mate = await call('POST', '/profiles', { cookie: alice.cookie, body: { name: 'Mate' } });
+  await call('PATCH', `/profiles/${aliceProfile}`, { cookie: alice.cookie, body: { likes: 'a funny space adventure', avoid: 'scary horror' } });
+  await call('PATCH', `/profiles/${mate.data.id}`, { cookie: alice.cookie, body: { likes: 'a family cartoon adventure' } });
+  const tastes = await call('GET', '/profiles', { cookie: alice.cookie });
+  check('profile tastes are saved', tastes.data.find((p) => p.id === aliceProfile).avoid === 'scary horror');
+  check('too few profiles returns 400', (await call('POST', '/recommendations/group', { cookie: alice.cookie, body: { profileIds: [aliceProfile] } })).status === 400);
+  check("someone else's profiles return 404", (await call('POST', '/recommendations/group', { cookie: bob.cookie, body: { profileIds: [aliceProfile, mate.data.id] } })).status === 404);
+  const night = await call('POST', '/recommendations/group', { cookie: alice.cookie, body: { profileIds: [aliceProfile, mate.data.id] } });
+  check('movie night returns 200 with movies and the combined genres', night.status === 200 && night.data.movies.length > 0 && night.data.genres.length > 0);
+  check("one person's avoid vetoes the genre for the whole group", night.data.vetoed.includes('horror') && !night.data.genres.includes('horror'));
+  check('each member shows what the AI understood', night.data.members.length === 2 && night.data.members.every((m) => Array.isArray(m.likedGenres)));
+
   console.log('\nAPI usage counting and the 20 free calls');
   const counter = await newUser('counter');
   const before = await call('GET', '/users/me', { cookie: counter.cookie });

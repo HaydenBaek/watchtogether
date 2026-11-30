@@ -1,6 +1,8 @@
 # WatchTogether
 
-An AI-powered movie finder with Netflix-style profiles. One **account** has several **profiles**, and each profile keeps its own **watchlist**. A self-hosted Hugging Face model reads what you feel like watching and picks genres; TMDB supplies matching movies.
+An AI-powered movie finder with Netflix-style profiles. One **account** has several **profiles**, and each profile keeps its own **watchlist** and its own taste (what the viewer likes and wants to avoid). A self-hosted Hugging Face model reads what you feel like watching and picks genres; TMDB supplies matching movies.
+
+**Movie night:** tick 2 to 5 profiles and the app finds movies for the whole group. The AI reads each person's saved taste, **anyone's "avoid" vetoes a genre for everyone**, and the genres liked by the most people are searched first.
 
 - `backend/` – Express + PostgreSQL REST API (see [backend/README.md](backend/README.md))
 - `frontend/` – plain HTML/CSS/JS client on a separate origin (see [frontend/README.md](frontend/README.md))
@@ -72,6 +74,8 @@ erDiagram
     int id PK
     int user_id FK
     text name "unique per account"
+    text likes "what the viewer likes"
+    text avoid "what the viewer avoids"
     timestamptz created_at
   }
   watchlist_items {
@@ -109,13 +113,14 @@ Interactive documentation with request bodies, example responses and status code
 | GET | `/api/v1/users/me` | My account and API consumption | user |
 | GET | `/api/v1/profiles` | List my profiles | user |
 | POST | `/api/v1/profiles` | Create a profile | user |
-| PATCH | `/api/v1/profiles/:profileId` | Rename a profile | owner |
+| PATCH | `/api/v1/profiles/:profileId` | Rename a profile, save its likes / avoid | owner |
 | DELETE | `/api/v1/profiles/:profileId` | Delete a profile and its watchlist | owner |
 | GET | `/api/v1/profiles/:profileId/watchlist` | List saved movies | owner |
 | POST | `/api/v1/profiles/:profileId/watchlist` | Save a movie | owner |
 | PATCH | `/api/v1/profiles/:profileId/watchlist/:itemId` | Update status, rating, notes | owner |
 | DELETE | `/api/v1/profiles/:profileId/watchlist/:itemId` | Remove a saved movie | owner |
 | POST | `/api/v1/recommendations` | **AI**: text → genres → movies | user |
+| POST | `/api/v1/recommendations/group` | **AI movie night**: 2 to 5 profiles → combined genres → movies | owner |
 | GET | `/api/v1/admin/stats` | Requests per endpoint (Table A) | admin |
 | GET | `/api/v1/admin/users` | Requests per account (Table B) | admin |
 | GET | `/api/v1/health` | Uptime check | public |
@@ -128,6 +133,9 @@ curl -c jar -X POST https://watchtogether-api-n4lb.onrender.com/api/v1/auth/logi
 
 curl -b jar -X POST https://watchtogether-api-n4lb.onrender.com/api/v1/recommendations \
   -H 'Content-Type: application/json' -d '{"likes":"a funny space adventure","avoid":"scary stuff"}'
+
+curl -b jar -X POST https://watchtogether-api-n4lb.onrender.com/api/v1/recommendations/group \
+  -H 'Content-Type: application/json' -d '{"profileIds":[1,2]}'
 
 curl -b jar -X POST https://watchtogether-api-n4lb.onrender.com/api/v1/profiles/1/watchlist \
   -H 'Content-Type: application/json' -d '{"tmdbId":603,"title":"The Matrix","year":"1999"}'
@@ -153,15 +161,15 @@ A request to a functional endpoint is counted by the server (`middleware/usage.j
 | Input validation | Server-side for every field; the client checks too, but the server never trusts it |
 | CORS | Only `CLIENT_ORIGIN`, with credentials; the free-call headers are exposed to the browser |
 | Brute force | Login and register are rate limited per IP |
-| AI output is untrusted | The model can only pick labels from a fixed list of 14 genres. Those labels are mapped to TMDB genre ids by the server. The model cannot propose commands, SQL or data changes, and nothing it returns can authorize an action |
+| AI output is untrusted | The model can only pick labels from a fixed list of 14 genres. Those labels are mapped to TMDB genre ids by the server. The model cannot propose commands, SQL or data changes, and nothing it returns can authorize an action. For movie night the server, not the model, decides which profiles may be used (each must belong to the caller) and how people's tastes are combined (`services/groupTaste.js`); profile taste text is only ever fed to the classifier, never run or stored as code |
 | HTTPS | Provided by Render in production |
 
 ## Verification
 
 Two layers of tests, both in `backend/`:
 
-- `npm test` (28 tests, also run by GitHub Actions on every pull request) runs the real app with fakes for the database, AI model and TMDB, so it needs no `.env` or Postgres.
-- With the API and database running, `npm run smoke` runs 61 end-to-end checks against the real thing: valid and invalid input for every endpoint, CRUD persistence, cross-account access (404), admin-only access (403), expired and forged tokens (401), mass assignment, CORS preflight not counted, and the 20-call behaviour (call 20 flags exhaustion, call 21 still succeeds). Use the output of both as testing evidence in the report.
+- `npm test` (34 tests, also run by GitHub Actions on every pull request) runs the real app with fakes for the database, AI model and TMDB, so it needs no `.env` or Postgres.
+- With the API and database running, `npm run smoke` runs 67 end-to-end checks against the real thing: valid and invalid input for every endpoint, CRUD persistence, cross-account access (404), admin-only access (403), expired and forged tokens (401), mass assignment, CORS preflight not counted, and the 20-call behaviour (call 20 flags exhaustion, call 21 still succeeds). Use the output of both as testing evidence in the report.
 
 ## Use of AI tools and external resources (disclosure)
 
