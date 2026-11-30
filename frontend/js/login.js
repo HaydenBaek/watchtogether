@@ -2,6 +2,10 @@
 import { Page } from './page.js';
 import { messages } from './messages.js';
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MIN_PASSWORD_LENGTH = 8;
+const MAX_PASSWORD_LENGTH = 72;
+
 class LoginPage extends Page {
   constructor() {
     super();
@@ -19,10 +23,20 @@ class LoginPage extends Page {
   async register(event) {
     event.preventDefault(); // stop the page from reloading
     try {
-      const email = document.getElementById('register-email').value;
+      const email = document.getElementById('register-email').value.trim();
       const password = document.getElementById('register-password').value;
-      const result = await this.api.register(email, password);
 
+      // Check the input here first so obvious mistakes don't need a round trip. The server checks again.
+      if (!EMAIL_PATTERN.test(email)) {
+        this.showMessage(this.registerMessage, messages.invalidEmail, 'error');
+        return;
+      }
+      if (password.length < MIN_PASSWORD_LENGTH || password.length > MAX_PASSWORD_LENGTH) {
+        this.showMessage(this.registerMessage, messages.passwordLength, 'error');
+        return;
+      }
+
+      const result = await this.api.register(email, password);
       if (result.status === 201) {
         this.showMessage(this.registerMessage, messages.registerSuccess, 'success');
         this.registerForm.reset();
@@ -37,23 +51,26 @@ class LoginPage extends Page {
   async login(event) {
     event.preventDefault();
     try {
-      this.showMessage(this.loginMessage, messages.loggingIn, 'success');
-      const email = document.getElementById('login-email').value;
+      const email = document.getElementById('login-email').value.trim();
       const password = document.getElementById('login-password').value;
-      const loginResult = await this.api.login(email, password);
+      if (!EMAIL_PATTERN.test(email)) {
+        this.showMessage(this.loginMessage, messages.invalidEmail, 'error');
+        return;
+      }
+      if (password === '') {
+        this.showMessage(this.loginMessage, messages.passwordRequired, 'error');
+        return;
+      }
 
+      this.showMessage(this.loginMessage, messages.loggingIn, 'loading');
+      const loginResult = await this.api.login(email, password);
       if (loginResult.status !== 200) {
         this.showMessage(this.loginMessage, loginResult.data.error, 'error');
         return;
       }
 
-      // Logged in. Ask who we are, then go to the right page.
-      const meResult = await this.api.getMe();
-      if (meResult.status !== 200) {
-        this.showMessage(this.loginMessage, meResult.data.error, 'error');
-        return;
-      }
-      this.goTo(meResult.data.role === 'admin' ? 'admin.html' : 'user.html');
+      // The login reply includes the role, so no extra API call is needed. Users pick a profile first.
+      this.goTo(loginResult.data.role === 'admin' ? 'admin.html' : 'profiles.html');
     } catch (err) {
       this.showMessage(this.loginMessage, messages.networkError, 'error');
     }
