@@ -48,8 +48,22 @@ class FakeDatabase {
   async listUsersWithUsage() {
     this.#check();
     return this.users.map((u) => ({
-      id: u.id, email: u.email, role: u.role, created_at: u.created_at, api_calls: this.#countCalls(u.id),
+      id: u.id, email: u.email, role: u.role, createdAt: u.created_at,
+      profileCount: this.profiles.filter((p) => p.user_id === u.id).length,
+      totalRequests: this.#countCalls(u.id),
     }));
+  }
+
+  async getEndpointStats() {
+    this.#check();
+    const totals = new Map();
+    for (const { method, endpoint } of this.calls) {
+      totals.set(`${method} ${endpoint}`, (totals.get(`${method} ${endpoint}`) ?? 0) + 1);
+    }
+    return [...totals].map(([key, totalRequests]) => {
+      const [method, endpoint] = key.split(' ');
+      return { method, endpoint, totalRequests };
+    });
   }
 
   async logApiCall(userId, method, endpoint) {
@@ -436,6 +450,32 @@ test('only admins can list users, and password hashes are never sent', async () 
   for (const user of result.data) {
     assert.equal(user.password_hash, undefined);
   }
+
+  // Table B numbers come from the server: the counter account made 21 calls, the viewer has profiles.
+  const counter = result.data.find((u) => u.email === 'counter@test.com');
+  assert.equal(counter.totalRequests, 21);
+  assert.ok(result.data.find((u) => u.email === 'viewer@test.com').profileCount >= 1);
+});
+
+test('admin endpoint statistics (Table A) come from the server and are admin-only', async () => {
+  let result = await request('GET', '/admin/stats');
+  assert.equal(result.status, 401);
+
+  const userCookie = await logIn('user@test.com', 'userpass');
+  result = await request('GET', '/admin/stats', { cookie: userCookie });
+  assert.deepEqual([result.status, result.data.error], [403, messages.notAdmin]);
+
+  const adminCookie = await logIn('admin@test.com', 'adminpass');
+  result = await request('GET', '/admin/stats', { cookie: adminCookie });
+  assert.equal(result.status, 200);
+  for (const row of result.data) {
+    assert.ok(row.method && row.endpoint.startsWith('/api/v1/') && Number.isInteger(row.totalRequests));
+  }
+  // Route patterns, not real ids, so all watchlist items group under one endpoint.
+  const endpoints = result.data.map((row) => `${row.method} ${row.endpoint}`);
+  assert.ok(endpoints.includes('PATCH /api/v1/profiles/:profileId/watchlist/:itemId'));
+  assert.ok(endpoints.includes('GET /api/v1/users/me'));
+  assert.equal(result.data.find((r) => r.endpoint === '/api/v1/users/me').totalRequests, db.calls.filter((c) => c.endpoint === '/api/v1/users/me').length);
 });
 
 test('recommendations: bad input gets a 400 and is not counted as an API call', async () => {

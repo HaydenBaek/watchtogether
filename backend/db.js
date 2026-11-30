@@ -46,14 +46,27 @@ export class Database {
     return result.rows[0];
   }
 
-  // Every user with their API call count.
-  // password_hash is NOT selected, so it can never leak.
+  // Every account with its number of profiles and total API requests (admin Table B).
+  // password_hash is NOT selected, so it can never leak. Subqueries (not joins) keep the
+  // profile count and the request count from multiplying each other.
   async listUsersWithUsage() {
     const result = await this.pool.query(
-      `SELECT u.id, u.email, u.role, u.created_at, COUNT(a.id)::int AS api_calls
-       FROM users u LEFT JOIN api_usage a ON a.user_id = u.id
-       GROUP BY u.id
+      `SELECT u.id, u.email, u.role, u.created_at AS "createdAt",
+              (SELECT COUNT(*)::int FROM profiles p WHERE p.user_id = u.id) AS "profileCount",
+              (SELECT COUNT(*)::int FROM api_usage a WHERE a.user_id = u.id) AS "totalRequests"
+       FROM users u
        ORDER BY u.id`
+    );
+    return result.rows;
+  }
+
+  // Every endpoint (method + route pattern) with how many requests it has served (admin Table A).
+  async getEndpointStats() {
+    const result = await this.pool.query(
+      `SELECT method, endpoint, COUNT(*)::int AS "totalRequests"
+       FROM api_usage
+       GROUP BY method, endpoint
+       ORDER BY "totalRequests" DESC, endpoint, method`
     );
     return result.rows;
   }

@@ -1,19 +1,29 @@
-// Admin-only routes.
+// Admin-only routes: the data behind the two dashboard tables.
+// Requests from non-admins stop at requireAdmin (403) before they are counted or served.
 import express from 'express';
 
 export class AdminRoutes {
-  constructor(db, auth) {
+  constructor(db, auth, usage) {
     this.db = db;
+    this.usage = usage;
 
     // Unexpected errors are passed to next(), and the error handler in app.js answers with a 500.
     this.router = express.Router();
     this.router.get('/users', auth.requireAuth, auth.requireAdmin,
       (req, res, next) => this.listUsers(req, res).catch(next));
+    this.router.get('/stats', auth.requireAuth, auth.requireAdmin,
+      (req, res, next) => this.endpointStats(req, res).catch(next));
   }
 
-  // Every user with their API call count (never their password hash).
+  // Table B: every account with its profile count and total requests (never a password hash).
   async listUsers(req, res) {
-    const users = await this.db.listUsersWithUsage();
-    res.status(200).json(users);
+    await this.usage.track(req, res);
+    res.status(200).json(await this.db.listUsersWithUsage());
+  }
+
+  // Table A: requests served per endpoint, counted from the api_usage table.
+  async endpointStats(req, res) {
+    await this.usage.track(req, res);
+    res.status(200).json(await this.db.getEndpointStats());
   }
 }
