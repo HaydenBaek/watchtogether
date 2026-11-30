@@ -12,6 +12,7 @@ import { MODEL_FILE } from './services/aiModel.js';
 import { AuthRoutes } from './routes/auth.js';
 import { UserRoutes } from './routes/users.js';
 import { ProfileRoutes } from './routes/profiles.js';
+import { WatchlistRoutes } from './routes/watchlist.js';
 import { AdminRoutes } from './routes/admin.js';
 import { RecommendationRoutes } from './routes/recommendations.js';
 
@@ -45,6 +46,8 @@ export class App {
     this.app.use('/api/v1/auth', new AuthRoutes(db, auth).router);
     this.app.use('/api/v1/users', new UserRoutes(db, auth, usage).router);
     this.app.use('/api/v1/profiles', new ProfileRoutes(db, auth, usage, profileGuard).router);
+    // Both share /profiles so the stored endpoint patterns keep their :profileId.
+    this.app.use('/api/v1/profiles', new WatchlistRoutes(db, auth, usage, profileGuard).router);
     this.app.use('/api/v1/admin', new AdminRoutes(db, auth).router);
     this.app.use('/api/v1/recommendations', new RecommendationRoutes(usage, auth, classifier, tmdb).router);
 

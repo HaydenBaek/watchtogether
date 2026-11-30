@@ -13,6 +13,8 @@ class FakeDatabase {
   calls = [];
   profiles = [];
   nextProfileId = 1;
+  items = [];
+  nextItemId = 1;
   failNextQuery = false; // lets a test simulate the database going down
 
   #check() {
@@ -99,6 +101,37 @@ class FakeDatabase {
   async deleteProfile(profileId) {
     this.#check();
     this.profiles = this.profiles.filter((p) => p.id !== profileId);
+    this.items = this.items.filter((i) => i.profileId !== profileId); // ON DELETE CASCADE
+  }
+
+  async listWatchlist(profileId, status) {
+    this.#check();
+    return this.items.filter((i) => i.profileId === profileId && (!status || i.status === status)).map((i) => ({ ...i }));
+  }
+
+  async addWatchlistItem(profileId, item) {
+    this.#check();
+    if (this.items.some((i) => i.profileId === profileId && i.tmdbId === item.tmdbId)) return null;
+    const saved = { id: this.nextItemId++, profileId, ...item, createdAt: new Date() };
+    this.items.push(saved);
+    return { ...saved };
+  }
+
+  async updateWatchlistItem(profileId, itemId, changes) {
+    this.#check();
+    const item = this.items.find((i) => i.id === itemId && i.profileId === profileId);
+    if (!item) return undefined;
+    for (const column of ['status', 'rating', 'notes']) {
+      if (column in changes) item[column] = changes[column];
+    }
+    return { ...item };
+  }
+
+  async removeWatchlistItem(profileId, itemId) {
+    this.#check();
+    const before = this.items.length;
+    this.items = this.items.filter((i) => !(i.id === itemId && i.profileId === profileId));
+    return this.items.length < before;
   }
 
   async close() {}
@@ -323,6 +356,72 @@ test("profiles: one account cannot see, rename or delete another account's profi
   const response = await fetch(`${baseUrl}/profiles/${ownerProfile.id}`, { method: 'DELETE', headers: { Cookie: otherCookie } });
   assert.equal(response.status, 404);
   assert.ok(db.profiles.some((p) => p.id === ownerProfile.id), 'the profile must still exist');
+});
+
+test('watchlist: add, list, update, remove, with validation and no mass assignment', async () => {
+  const cookie = await logIn('viewer@test.com', 'viewerpass');
+  const { data: [profile] } = await request('GET', '/profiles', { cookie });
+  const path = `/profiles/${profile.id}/watchlist`;
+
+  let result = await request('POST', path, {
+    body: { tmdbId: 603, title: 'The Matrix', year: '1999', poster: 'https://image.tmdb.org/t/p/w342/m.jpg', id: 999, profileId: 1 },
+    cookie,
+  });
+  assert.equal(result.status, 201);
+  assert.notEqual(result.data.id, 999, 'a client cannot choose the id');
+  assert.deepEqual([result.data.status, result.data.rating, result.data.notes], ['to_watch', null, '']);
+  const itemId = result.data.id;
+
+  result = await request('POST', path, { body: { tmdbId: 603, title: 'The Matrix' }, cookie });
+  assert.deepEqual([result.status, result.data.error], [409, messages.itemExists]);
+  result = await request('POST', path, { body: { tmdbId: 'x', title: 'A' }, cookie });
+  assert.deepEqual([result.status, result.data.error], [400, messages.itemInvalid]);
+  result = await request('POST', path, { body: { tmdbId: 5, title: 'A', poster: 'http://evil.example/x.png' }, cookie });
+  assert.deepEqual([result.status, result.data.error], [400, messages.itemPosterInvalid]);
+
+  // Only status, rating and notes can change; the title in the body is ignored.
+  result = await request('PATCH', `${path}/${itemId}`, { body: { status: 'watched', rating: 5, notes: 'great', title: 'Hacked' }, cookie });
+  assert.deepEqual([result.status, result.data.status, result.data.rating, result.data.title], [200, 'watched', 5, 'The Matrix']);
+  result = await request('PATCH', `${path}/${itemId}`, { body: { rating: 9 }, cookie });
+  assert.deepEqual([result.status, result.data.error], [400, messages.itemRatingInvalid]);
+  result = await request('PATCH', `${path}/${itemId}`, { body: {}, cookie });
+  assert.deepEqual([result.status, result.data.error], [400, messages.nothingToUpdate]);
+
+  result = await request('GET', `${path}?status=watched`, { cookie });
+  assert.deepEqual([result.status, result.data.length], [200, 1]);
+  result = await request('GET', `${path}?status=to_watch`, { cookie });
+  assert.equal(result.data.length, 0);
+  result = await request('GET', `${path}?status=nope`, { cookie });
+  assert.deepEqual([result.status, result.data.error], [400, messages.itemStatusInvalid]);
+
+  const removed = await fetch(`${baseUrl}${path}/${itemId}`, { method: 'DELETE', headers: { Cookie: cookie } });
+  assert.equal(removed.status, 204);
+  const again = await fetch(`${baseUrl}${path}/${itemId}`, { method: 'DELETE', headers: { Cookie: cookie } });
+  assert.equal(again.status, 404);
+});
+
+test("watchlist: another account cannot read or change a profile's list, and deleting a profile removes it", async () => {
+  const ownerCookie = await logIn('viewer@test.com', 'viewerpass');
+  const otherCookie = await logIn('user@test.com', 'userpass');
+  const { data: [profile] } = await request('GET', '/profiles', { cookie: ownerCookie });
+  const path = `/profiles/${profile.id}/watchlist`;
+  const saved = await request('POST', path, { body: { tmdbId: 7, title: 'Seven' }, cookie: ownerCookie });
+
+  for (const [method, url, body] of [
+    ['GET', path], ['POST', path, { tmdbId: 8, title: 'Eight' }],
+    ['PATCH', `${path}/${saved.data.id}`, { rating: 1 }], ['DELETE', `${path}/${saved.data.id}`],
+  ]) {
+    const response = await fetch(baseUrl + url, {
+      method,
+      headers: { Cookie: otherCookie, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    assert.equal(response.status, 404, `${method} ${url} must be 404 for another account`);
+  }
+  assert.equal(db.items.find((i) => i.id === saved.data.id).rating, null, 'the item must be untouched');
+
+  await fetch(`${baseUrl}/profiles/${profile.id}`, { method: 'DELETE', headers: { Cookie: ownerCookie } });
+  assert.equal(db.items.filter((i) => i.profileId === profile.id).length, 0);
 });
 
 test('only admins can list users, and password hashes are never sent', async () => {

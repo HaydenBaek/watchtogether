@@ -18,6 +18,8 @@ export const config = {
   maxTextLength: 300,
   maxProfilesPerAccount: 5,
   maxProfileNameLength: 30,
+  maxTitleLength: 200,
+  maxNotesLength: 500,
   freeCallLimit: 20, // free API calls per account (the server keeps counting after this, it just flags it)
   genreThreshold: 0.7, // labels scoring above this are kept
   movieCount: 5,

@@ -2,6 +2,12 @@
 // All queries use parameters ($1, $2...), which prevents SQL injection.
 import pg from 'pg';
 
+// Columns returned for a watchlist item (snake_case in the table, camelCase in the JSON).
+const WATCHLIST_COLUMNS =
+  'id, tmdb_id AS "tmdbId", title, year, poster, status, rating, notes, created_at AS "createdAt"';
+// The only columns a client may change on an existing item.
+const EDITABLE_WATCHLIST_COLUMNS = ['status', 'rating', 'notes'];
+
 export class Database {
   constructor(connectionString) {
     // One shared connection pool. A few connections are plenty for this app,
@@ -128,6 +134,60 @@ export class Database {
   // Also removes the profile's watchlist (ON DELETE CASCADE in the schema).
   async deleteProfile(profileId) {
     await this.pool.query('DELETE FROM profiles WHERE id = $1', [profileId]);
+  }
+
+  // ----- Watchlist: the movies a profile has saved -----
+
+  // A profile's saved movies, newest first. status ('to_watch' or 'watched') is optional.
+  async listWatchlist(profileId, status) {
+    const result = await this.pool.query(
+      `SELECT ${WATCHLIST_COLUMNS} FROM watchlist_items
+       WHERE profile_id = $1 AND ($2::text IS NULL OR status = $2)
+       ORDER BY created_at DESC, id DESC`,
+      [profileId, status ?? null]
+    );
+    return result.rows;
+  }
+
+  // item is { tmdbId, title, year, poster, status, rating, notes }, already checked by the route.
+  // Returns the saved item, or null if this profile already has that movie.
+  async addWatchlistItem(profileId, item) {
+    try {
+      const result = await this.pool.query(
+        `INSERT INTO watchlist_items (profile_id, tmdb_id, title, year, poster, status, rating, notes)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING ${WATCHLIST_COLUMNS}`,
+        [profileId, item.tmdbId, item.title, item.year, item.poster, item.status, item.rating, item.notes]
+      );
+      return result.rows[0];
+    } catch (err) {
+      return Database.nullIfDuplicate(err);
+    }
+  }
+
+  // changes can only hold status, rating and notes: anything else is dropped here as a second line
+  // of defence, so the column names put into the SQL below never come from the client.
+  // Returns the updated item, or undefined if this profile has no such item.
+  async updateWatchlistItem(profileId, itemId, changes) {
+    const columns = Object.keys(changes).filter((column) => EDITABLE_WATCHLIST_COLUMNS.includes(column));
+    const assignments = columns.map((column, index) => `${column} = $${index + 1}`).join(', ');
+    const result = await this.pool.query(
+      `UPDATE watchlist_items SET ${assignments}
+       WHERE id = $${columns.length + 1} AND profile_id = $${columns.length + 2}
+       RETURNING ${WATCHLIST_COLUMNS}`,
+      [...columns.map((column) => changes[column]), itemId, profileId]
+    );
+    return result.rows[0];
+  }
+
+  // Returns true if an item was removed. profile_id in the query means a profile can only
+  // remove its own items.
+  async removeWatchlistItem(profileId, itemId) {
+    const result = await this.pool.query(
+      'DELETE FROM watchlist_items WHERE id = $1 AND profile_id = $2',
+      [itemId, profileId]
+    );
+    return result.rowCount === 1;
   }
 
   // 23505 is PostgreSQL's "unique value already exists" error: that means null here.
