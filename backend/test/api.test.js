@@ -11,6 +11,8 @@ import { messages } from '../messages.js';
 class FakeDatabase {
   users = [];
   calls = [];
+  profiles = [];
+  nextProfileId = 1;
   failNextQuery = false; // lets a test simulate the database going down
 
   #check() {
@@ -56,6 +58,47 @@ class FakeDatabase {
   async countApiCalls(userId) {
     this.#check();
     return this.#countCalls(userId);
+  }
+
+  async listProfiles(userId) {
+    this.#check();
+    return this.profiles.filter((p) => p.user_id === userId).map(({ id, name, createdAt }) => ({ id, name, createdAt }));
+  }
+
+  async countProfiles(userId) {
+    this.#check();
+    return this.profiles.filter((p) => p.user_id === userId).length;
+  }
+
+  #nameTaken(userId, name, exceptId) {
+    return this.profiles.some((p) => p.user_id === userId && p.id !== exceptId && p.name.toLowerCase() === name.toLowerCase());
+  }
+
+  async createProfile(userId, name) {
+    this.#check();
+    if (this.#nameTaken(userId, name)) return null;
+    const profile = { id: this.nextProfileId++, user_id: userId, name, createdAt: new Date() };
+    this.profiles.push(profile);
+    return { id: profile.id, name, createdAt: profile.createdAt };
+  }
+
+  async findOwnedProfile(profileId, userId) {
+    this.#check();
+    const profile = this.profiles.find((p) => p.id === profileId && p.user_id === userId);
+    return profile && { id: profile.id, name: profile.name };
+  }
+
+  async renameProfile(profileId, name) {
+    this.#check();
+    const profile = this.profiles.find((p) => p.id === profileId);
+    if (this.#nameTaken(profile.user_id, name, profileId)) return null;
+    profile.name = name;
+    return { id: profile.id, name, createdAt: profile.createdAt };
+  }
+
+  async deleteProfile(profileId) {
+    this.#check();
+    this.profiles = this.profiles.filter((p) => p.id !== profileId);
   }
 
   async close() {}
@@ -224,6 +267,64 @@ test('the 20 free calls: counted by the server, flagged at 20, and the service k
   assert.equal(db.calls.at(-1).method, 'GET');
 });
 
+test('profiles: create, list, rename and delete, with unique names and a limit of 5', async () => {
+  await request('POST', '/auth/register', { body: { email: 'viewer@test.com', password: 'viewerpass' } });
+  const cookie = await logIn('viewer@test.com', 'viewerpass');
+
+  let result = await request('GET', '/profiles');
+  assert.equal(result.status, 401);
+
+  result = await request('POST', '/profiles', { body: { name: '   ' }, cookie });
+  assert.deepEqual([result.status, result.data.error], [400, messages.profileNameInvalid]);
+  result = await request('POST', '/profiles', { body: { name: 'x'.repeat(31) }, cookie });
+  assert.deepEqual([result.status, result.data.error], [400, messages.profileNameInvalid]);
+
+  // user_id in the body is ignored: the profile belongs to whoever is logged in.
+  result = await request('POST', '/profiles', { body: { name: 'Sam', user_id: 1 }, cookie });
+  assert.equal(result.status, 201);
+  const samId = result.data.id;
+  assert.equal(db.profiles.find((p) => p.id === samId).user_id, db.users.find((u) => u.email === 'viewer@test.com').id);
+
+  // Names are unique within the account, ignoring upper/lower case.
+  result = await request('POST', '/profiles', { body: { name: 'SAM' }, cookie });
+  assert.deepEqual([result.status, result.data.error], [409, messages.profileNameTaken]);
+
+  result = await request('PATCH', `/profiles/${samId}`, { body: { name: 'Sam 2' }, cookie });
+  assert.deepEqual([result.status, result.data.name], [200, 'Sam 2']);
+  result = await request('PATCH', '/profiles/abc', { body: { name: 'x' }, cookie });
+  assert.deepEqual([result.status, result.data.error], [400, messages.invalidId]);
+
+  for (const name of ['Two', 'Three', 'Four', 'Five']) {
+    assert.equal((await request('POST', '/profiles', { body: { name }, cookie })).status, 201);
+  }
+  result = await request('POST', '/profiles', { body: { name: 'Six' }, cookie });
+  assert.deepEqual([result.status, result.data.error], [409, messages.profileLimitReached]);
+
+  result = await request('GET', '/profiles', { cookie });
+  assert.equal(result.data.length, 5);
+
+  const deleted = await fetch(`${baseUrl}/profiles/${samId}`, { method: 'DELETE', headers: { Cookie: cookie } });
+  assert.equal(deleted.status, 204);
+  result = await request('GET', '/profiles', { cookie });
+  assert.equal(result.data.length, 4);
+});
+
+test("profiles: one account cannot see, rename or delete another account's profile", async () => {
+  const ownerCookie = await logIn('viewer@test.com', 'viewerpass');
+  const otherCookie = await logIn('user@test.com', 'userpass');
+  const { data: [ownerProfile] } = await request('GET', '/profiles', { cookie: ownerCookie });
+
+  const other = await request('GET', '/profiles', { cookie: otherCookie });
+  assert.deepEqual(other.data, []);
+
+  let result = await request('PATCH', `/profiles/${ownerProfile.id}`, { body: { name: 'Mine' }, cookie: otherCookie });
+  assert.deepEqual([result.status, result.data.error], [404, messages.profileNotFound]);
+
+  const response = await fetch(`${baseUrl}/profiles/${ownerProfile.id}`, { method: 'DELETE', headers: { Cookie: otherCookie } });
+  assert.equal(response.status, 404);
+  assert.ok(db.profiles.some((p) => p.id === ownerProfile.id), 'the profile must still exist');
+});
+
 test('only admins can list users, and password hashes are never sent', async () => {
   const userCookie = await logIn('user@test.com', 'userpass');
   let result = await request('GET', '/admin/users', { cookie: userCookie });
@@ -232,7 +333,7 @@ test('only admins can list users, and password hashes are never sent', async () 
   const adminCookie = await logIn('admin@test.com', 'adminpass');
   result = await request('GET', '/admin/users', { cookie: adminCookie });
   assert.equal(result.status, 200);
-  assert.deepEqual(result.data.map((u) => u.email).sort(), ['admin@test.com', 'counter@test.com', 'user@test.com']);
+  assert.deepEqual(result.data.map((u) => u.email).sort(), ['admin@test.com', 'counter@test.com', 'user@test.com', 'viewer@test.com']);
   for (const user of result.data) {
     assert.equal(user.password_hash, undefined);
   }

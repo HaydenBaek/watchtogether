@@ -7,9 +7,11 @@ import cookieParser from 'cookie-parser';
 import { config } from './config.js';
 import { messages } from './messages.js';
 import { UsageTracker } from './middleware/usage.js';
+import { ProfileGuard } from './middleware/profileGuard.js';
 import { MODEL_FILE } from './services/aiModel.js';
 import { AuthRoutes } from './routes/auth.js';
 import { UserRoutes } from './routes/users.js';
+import { ProfileRoutes } from './routes/profiles.js';
 import { AdminRoutes } from './routes/admin.js';
 import { RecommendationRoutes } from './routes/recommendations.js';
 
@@ -39,8 +41,10 @@ export class App {
 
     // Each route group gets only the objects it needs.
     const usage = new UsageTracker(db, config.freeCallLimit);
+    const profileGuard = new ProfileGuard(db);
     this.app.use('/api/v1/auth', new AuthRoutes(db, auth).router);
     this.app.use('/api/v1/users', new UserRoutes(db, auth, usage).router);
+    this.app.use('/api/v1/profiles', new ProfileRoutes(db, auth, usage, profileGuard).router);
     this.app.use('/api/v1/admin', new AdminRoutes(db, auth).router);
     this.app.use('/api/v1/recommendations', new RecommendationRoutes(usage, auth, classifier, tmdb).router);
 

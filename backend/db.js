@@ -69,6 +69,76 @@ export class Database {
     return result.rows[0].total;
   }
 
+  // ----- Profiles: the viewers inside an account (like Netflix) -----
+
+  // The account's profiles, oldest first.
+  async listProfiles(userId) {
+    const result = await this.pool.query(
+      'SELECT id, name, created_at AS "createdAt" FROM profiles WHERE user_id = $1 ORDER BY id',
+      [userId]
+    );
+    return result.rows;
+  }
+
+  async countProfiles(userId) {
+    const result = await this.pool.query(
+      'SELECT COUNT(*)::int AS total FROM profiles WHERE user_id = $1',
+      [userId]
+    );
+    return result.rows[0].total;
+  }
+
+  // Returns the new profile, or null if this account already has a profile with that name
+  // (names are unique per account, ignoring upper/lower case).
+  async createProfile(userId, name) {
+    try {
+      const result = await this.pool.query(
+        'INSERT INTO profiles (user_id, name) VALUES ($1, $2) RETURNING id, name, created_at AS "createdAt"',
+        [userId, name]
+      );
+      return result.rows[0];
+    } catch (err) {
+      return Database.nullIfDuplicate(err);
+    }
+  }
+
+  // Returns { id, name } only if the profile belongs to this account, otherwise undefined.
+  // Someone else's profile and a missing profile look the same, on purpose.
+  async findOwnedProfile(profileId, userId) {
+    const result = await this.pool.query(
+      'SELECT id, name FROM profiles WHERE id = $1 AND user_id = $2',
+      [profileId, userId]
+    );
+    return result.rows[0];
+  }
+
+  // Returns the updated profile, or null if another profile in the account already has that name.
+  async renameProfile(profileId, name) {
+    try {
+      const result = await this.pool.query(
+        'UPDATE profiles SET name = $1 WHERE id = $2 RETURNING id, name, created_at AS "createdAt"',
+        [name, profileId]
+      );
+      return result.rows[0];
+    } catch (err) {
+      return Database.nullIfDuplicate(err);
+    }
+  }
+
+  // Also removes the profile's watchlist (ON DELETE CASCADE in the schema).
+  async deleteProfile(profileId) {
+    await this.pool.query('DELETE FROM profiles WHERE id = $1', [profileId]);
+  }
+
+  // 23505 is PostgreSQL's "unique value already exists" error: that means null here.
+  // Anything else is a real failure and is thrown again.
+  static nullIfDuplicate(err) {
+    if (err.code === '23505') {
+      return null;
+    }
+    throw err;
+  }
+
   // Runs the contents of sql/schema.sql.
   async runSchema(sql) {
     await this.pool.query(sql);
