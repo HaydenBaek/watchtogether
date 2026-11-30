@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WatchTogether - Who's watching?</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="top-bar">
+    <h1>WatchTogether</h1>
+    <div>
+      <span id="user-email"></span>
+      <span id="api-calls" class="usage"></span>
+      <button id="logout-button">Logout</button>
+    </div>
+  </div>
+
+  <p id="free-call-warning" class="warning" hidden></p>
+
+  <div class="box">
+    <h2>Who's watching?</h2>
+    <p id="status" class="message"></p>
+    <div id="profiles" class="profiles"></div>
+  </div>
+
+  <div class="box">
+    <h2>Add a profile</h2>
+    <form id="add-form">
+      <label for="new-name">Name</label>
+      <input type="text" id="new-name" maxlength="30" required>
+      <button type="submit">Add profile</button>
+    </form>
+  </div>
+
+  <script type="module" src="js/profiles.js"></script>
+</body>
+</html>
