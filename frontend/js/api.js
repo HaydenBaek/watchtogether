@@ -81,6 +81,10 @@ export class ApiClient {
     return this.request('POST', '/recommendations/group', { profileIds });
   }
 
+  getModelFile() {
+    return this.request('GET', '/admin/model');
+  }
+
   getEndpointStats() {
     return this.request('GET', '/admin/stats');
   }

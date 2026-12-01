@@ -16,8 +16,10 @@ class AdminPage extends Page {
   async loadDashboard() {
     this.showMessage(this.statusText, messages.loadingAdmin, 'loading');
     try {
-      const [stats, users] = await Promise.all([this.api.getEndpointStats(), this.api.getAllUsers()]);
-      if (!this.replyIsUsable(stats) || !this.replyIsUsable(users)) {
+      const [stats, users, model] = await Promise.all([
+        this.api.getEndpointStats(), this.api.getAllUsers(), this.api.getModelFile(),
+      ]);
+      if (!this.replyIsUsable(stats) || !this.replyIsUsable(users) || !this.replyIsUsable(model)) {
         return;
       }
 
@@ -38,6 +40,10 @@ class AdminPage extends Page {
         (user) => [user.id, user.email, user.role, user.profileCount, user.totalRequests],
         messages.usersTableEmpty
       );
+      // Proof that the AI model is a file on the server's own disk.
+      const modelInfo = document.getElementById('model-info');
+      const { exists, file, sizeMB } = model.data;
+      this.showMessage(modelInfo, exists ? messages.modelFound(file, sizeMB) : messages.modelMissing(file), exists ? 'success' : 'error');
     } catch (err) {
       this.showMessage(this.statusText, messages.networkError, 'error');
     }

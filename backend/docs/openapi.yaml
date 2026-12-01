@@ -506,6 +506,22 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /admin/model:
+    get:
+      tags: [Admin]
+      summary: "Admin: where the self-hosted AI model file is on the server"
+      description: Shows that the AI runs from a local file. Returns the file path, its size and whether it exists. Never returns the file's contents.
+      responses:
+        '200':
+          description: Information about the model file.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ModelFile' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
 components:
   securitySchemes:
     cookieAuth:
@@ -649,6 +665,23 @@ components:
         profileCount: { type: integer }
         totalRequests: { type: integer }
       example: { id: 1, email: john@john.com, role: user, createdAt: '2026-11-13T04:17:06.133Z', profileCount: 2, totalRequests: 143 }
+    ModelFile:
+      type: object
+      properties:
+        model: { type: string }
+        file: { type: string, description: Path on the server's disk. }
+        downloadAllowed: { type: boolean, description: "`false` in production, so only the local file can be used." }
+        exists: { type: boolean }
+        sizeMB: { type: number, nullable: true }
+        modifiedAt: { type: string, format: date-time, nullable: true }
+      example:
+        model: MoritzLaurer/deberta-v3-xsmall-zeroshot-v1.1-all-33
+        file: /opt/render/project/src/backend/models/MoritzLaurer/deberta-v3-xsmall-zeroshot-v1.1-all-33/onnx/model_quantized.onnx
+        downloadAllowed: false
+        exists: true
+        sizeMB: 83
+        modifiedAt: '2026-11-29T19:12:00.000Z'
+
     EndpointStat:
       type: object
       properties:

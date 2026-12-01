@@ -123,6 +123,7 @@ Interactive documentation with request bodies, example responses and status code
 | POST | `/api/v1/recommendations/group` | **AI movie night**: 2 to 5 profiles → combined genres → movies | owner |
 | GET | `/api/v1/admin/stats` | Requests per endpoint (Table A) | admin |
 | GET | `/api/v1/admin/users` | Requests per account (Table B) | admin |
+| GET | `/api/v1/admin/model` | Where the self-hosted AI model file is on the server (path, size) | admin |
 | GET | `/api/v1/health` | Uptime check | public |
 
 Sample requests (after logging in, `-c`/`-b` keep the cookie):

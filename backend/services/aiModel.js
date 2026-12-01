@@ -2,6 +2,7 @@
 import { pipeline, env } from '@huggingface/transformers';
 import { fileURLToPath } from 'url';
 import path from 'path';
+import { stat } from 'fs/promises';
 
 // Store model files in backend/models (works no matter which folder you start node from).
 export const MODELS_DIR = fileURLToPath(new URL('../models', import.meta.url));
@@ -62,6 +63,26 @@ export class GenreClassifier {
       dtype: MODEL_DTYPE,
       session_options: SESSION_OPTIONS,
     });
+  }
+
+  // Reports whether the model file is on this server's disk, and how big it is.
+  // Used by GET /admin/model and the startup log as proof that the server runs a local file.
+  async describeFile() {
+    const info = { model: MODEL_NAME, file: MODEL_FILE, downloadAllowed: this.allowDownload };
+    try {
+      const fileStats = await stat(MODEL_FILE);
+      return {
+        ...info,
+        exists: true,
+        sizeMB: Math.round((fileStats.size / (1024 * 1024)) * 10) / 10,
+        modifiedAt: fileStats.mtime.toISOString(),
+      };
+    } catch (err) {
+      if (err.code !== 'ENOENT') {
+        throw err;
+      }
+      return { ...info, exists: false, sizeMB: null, modifiedAt: null };
+    }
   }
 
   // Returns genre names whose score is above the threshold.

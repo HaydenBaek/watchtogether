@@ -8,4 +8,4 @@ const classifier = new GenreClassifier(config.genreThreshold, true);
 
 console.log(`Downloading ${MODEL_NAME} into ${MODELS_DIR} ...`);
 await classifier.load();
-console.log('Model downloaded.');
+console.log('Model downloaded.', await classifier.describeFile());

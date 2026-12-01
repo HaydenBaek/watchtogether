@@ -176,6 +176,10 @@ class FakeDatabase {
 
 // Stands in for GenreClassifier: picks genres from simple keywords.
 class FakeClassifier {
+  async describeFile() {
+    return { model: 'fake-model', file: '/fake/model.onnx', downloadAllowed: false, exists: true, sizeMB: 1.5, modifiedAt: null };
+  }
+
   async detectGenres(text, useTopFallback) {
     if (text.includes('break-model')) throw new Error('model crashed');
     const genres = [];
@@ -267,7 +271,7 @@ test('the API documentation is served at /doc/ and describes every endpoint', as
     'GET /profiles', 'POST /profiles', 'PATCH /profiles/{profileId}', 'DELETE /profiles/{profileId}',
     'GET /profiles/{profileId}/watchlist', 'POST /profiles/{profileId}/watchlist',
     'PATCH /profiles/{profileId}/watchlist/{itemId}', 'DELETE /profiles/{profileId}/watchlist/{itemId}',
-    'POST /recommendations', 'POST /recommendations/group', 'GET /admin/users', 'GET /admin/stats', 'GET /health',
+    'POST /recommendations', 'POST /recommendations/group', 'GET /admin/users', 'GET /admin/stats', 'GET /admin/model', 'GET /health',
   ]) {
     assert.ok(documented.includes(endpoint), `${endpoint} is missing from docs/openapi.yaml`);
   }
@@ -626,6 +630,21 @@ test('only admins can list users, and password hashes are never sent', async () 
   const counter = result.data.find((u) => u.email === 'counter@test.com');
   assert.equal(counter.totalRequests, 21);
   assert.ok(result.data.find((u) => u.email === 'viewer@test.com').profileCount >= 1);
+});
+
+test('the model file report is admin-only', async () => {
+  let result = await request('GET', '/admin/model');
+  assert.equal(result.status, 401);
+
+  const userCookie = await logIn('user@test.com', 'userpass');
+  result = await request('GET', '/admin/model', { cookie: userCookie });
+  assert.deepEqual([result.status, result.data.error], [403, messages.notAdmin]);
+
+  const adminCookie = await logIn('admin@test.com', 'adminpass');
+  result = await request('GET', '/admin/model', { cookie: adminCookie });
+  assert.equal(result.status, 200);
+  assert.deepEqual(Object.keys(result.data).sort(), ['downloadAllowed', 'exists', 'file', 'model', 'modifiedAt', 'sizeMB']);
+  assert.equal(result.data.exists, true);
 });
 
 test('admin endpoint statistics (Table A) come from the server and are admin-only', async () => {

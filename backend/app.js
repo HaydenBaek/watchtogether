@@ -74,7 +74,7 @@ export class App {
     this.app.use('/api/v1/profiles', new ProfileRoutes(db, auth, usage, profileGuard).router);
     // Both share /profiles so the stored endpoint patterns keep their :profileId.
     this.app.use('/api/v1/profiles', new WatchlistRoutes(db, auth, usage, profileGuard).router);
-    this.app.use('/api/v1/admin', new AdminRoutes(db, auth, usage).router);
+    this.app.use('/api/v1/admin', new AdminRoutes(db, auth, usage, classifier).router);
     this.app.use('/api/v1/recommendations', new RecommendationRoutes(db, usage, auth, classifier, tmdb).router);
 
     // Unknown routes.
@@ -97,7 +97,8 @@ export class App {
   async start(port) {
     console.log('Loading AI model...');
     await this.classifier.load();
-    console.log(`AI model ready. Running local file: ${MODEL_FILE}`);
+    const modelFile = await this.classifier.describeFile();
+    console.log(`AI model ready. Running local file: ${MODEL_FILE} (${modelFile.sizeMB} MB)`);
     this.server = this.app.listen(port, () => console.log(`Server running on port ${port}`));
   }
 

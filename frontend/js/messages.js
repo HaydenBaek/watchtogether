@@ -58,6 +58,8 @@ export const messages = {
   groupMember: (name, liked, avoided) =>
     `${name}: likes ${liked.length > 0 ? liked.join(', ') : 'nothing saved'}${avoided.length > 0 ? `; avoids ${avoided.join(', ')}` : ''}`,
   usersTableEmpty: 'No accounts yet.',
+  modelFound: (file, sizeMB) => `Model file found on the server: ${file} (${sizeMB} MB)`,
+  modelMissing: (file) => `Model file NOT found on the server: ${file}`,
   statsTableEmpty: 'No requests have been counted yet.',
   notAdmin: 'You do not have permission to view this page.',
   notLoggedIn: 'Please log in first.',
